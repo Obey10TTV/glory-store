@@ -608,14 +608,27 @@ router.get('/seller/subscription/verify/:sessionId', protect, seller, async (req
 router.post('/seller/subscription/portal', protect, seller, async (req, res) => {
   try {
     if (!stripe) return res.status(503).json({ message: 'Seller billing is not configured yet' })
+    const cancel = req.body?.action === 'cancel'
     const user = await User.findById(req.user._id)
-      .select('+sellerProfile.billingCustomerId')
+      .select('+sellerProfile.billingCustomerId +sellerProfile.billingSubscriptionId')
     if (!user?.sellerProfile?.billingCustomerId) {
       return res.status(404).json({ message: 'No paid seller plan is available to manage.' })
     }
+    const subscription = user.sellerProfile.billingSubscriptionId
+    if (cancel && !subscription) {
+      return res.status(404).json({ message: 'No seller subscription is available to cancel.' })
+    }
+    const sellerUrl = `${getClientOrigin()}/seller`
     const session = await stripe.billingPortal.sessions.create({
       customer: user.sellerProfile.billingCustomerId,
-      return_url: `${getClientOrigin()}/seller`
+      return_url: sellerUrl,
+      ...(cancel ? {
+        flow_data: {
+          type: 'subscription_cancel',
+          subscription_cancel: { subscription },
+          after_completion: { type: 'redirect', redirect: { return_url: sellerUrl } }
+        }
+      } : {})
     })
     res.json({ url: session.url })
   } catch (error) {
