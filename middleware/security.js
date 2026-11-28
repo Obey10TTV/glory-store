@@ -4,7 +4,7 @@ const hpp = require('hpp')
 const xss = require('xss')
 const crypto = require('crypto')
 const { body, validationResult } = require('express-validator')
-const { isCosmeticsCategory, isValidProductType } = require('../utils/catalogTaxonomy')
+const { BEAUTY_CATEGORIES, isCosmeticsCategory, isValidProductType } = require('../utils/catalogTaxonomy')
 
 const isUnitedKingdom = (country = '') => (
   ['united kingdom', 'uk', 'great britain', 'gb'].includes(String(country).trim().toLowerCase())
@@ -501,11 +501,7 @@ const validateProduct = [
     .isLength({ min: 2, max: 120 })
     .withMessage('Each benefit must be between 2 and 120 characters'),
   body('category')
-    .isIn([
-      'Skincare', 'Haircare', 'Makeup', 'Nails', 'Lashes',
-      'Body Care', 'Body Liquid', 'Fragrance', 'Scented Candles',
-      'Tools & Accessories'
-    ])
+    .isIn(BEAUTY_CATEGORIES)
     .withMessage('Invalid category'),
   body('countInStock')
     .isInt({ min: 0 })

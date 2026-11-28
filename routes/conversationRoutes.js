@@ -1,4 +1,5 @@
 const express = require('express')
+const { BEAUTY_CATEGORIES } = require('../utils/catalogTaxonomy')
 const mongoose = require('mongoose')
 const Conversation = require('../models/conversation')
 const Product = require('../models/product')
@@ -43,7 +44,11 @@ router.post('/', protect, conversationLimiter, validateConversationStart, handle
       return res.status(403).json({ message: 'Verify your email before contacting a seller.' })
     }
 
-    const listing = await Product.findOne({ _id: listingId, approvalStatus: 'approved' })
+    const listing = await Product.findOne({
+      _id: listingId,
+      approvalStatus: 'approved',
+      category: { $in: BEAUTY_CATEGORIES }
+    })
     if (!listing || !listing.seller) {
       return res.status(404).json({ message: 'This listing is no longer available.' })
     }

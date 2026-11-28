@@ -1,5 +1,6 @@
 const express = require('express')
 const Stripe = require('stripe')
+const { BEAUTY_CATEGORIES } = require('../utils/catalogTaxonomy')
 const router = express.Router()
 const { protect, seller, verifiedSeller, hasAdminAccess } = require('../middleware/auth')
 const Order = require('../models/order')
@@ -766,6 +767,7 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
       seller: req.user._id,
       marketCode,
       approvalStatus: 'approved',
+      category: { $in: BEAUTY_CATEGORIES },
       planVisibilityStatus: { $ne: 'paused' },
       countInStock: { $gt: 0 }
     })

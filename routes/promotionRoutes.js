@@ -1,4 +1,5 @@
 const express = require('express')
+const { BEAUTY_CATEGORIES } = require('../utils/catalogTaxonomy')
 const Promotion = require('../models/promotion')
 const Product = require('../models/product')
 const AuditLog = require('../models/auditLog')
@@ -54,7 +55,7 @@ router.get('/homepage', async (req, res) => {
       .limit(limit)
       .populate({
         path: 'listing',
-        match: { approvalStatus: 'approved', planVisibilityStatus: { $ne: 'paused' }, countInStock: { $gt: 0 } },
+        match: { approvalStatus: 'approved', category: { $in: BEAUTY_CATEGORIES }, planVisibilityStatus: { $ne: 'paused' }, countInStock: { $gt: 0 } },
         select: 'name price compareAtPrice currency marketCode category image images brand rating numReviews countInStock seller approvalStatus',
         populate: {
           path: 'seller',
@@ -192,6 +193,7 @@ const submitCreativeDraft = async (req, res) => {
       seller: req.user._id,
       marketCode,
       approvalStatus: 'approved',
+      category: { $in: BEAUTY_CATEGORIES },
       planVisibilityStatus: { $ne: 'paused' },
       countInStock: { $gt: 0 }
     })

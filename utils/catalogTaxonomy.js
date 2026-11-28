@@ -141,6 +141,7 @@ const normalizeKey = (value = '') => String(value)
   .replace(/\s+/g, ' ')
 
 const getProductTypes = (category) => CATEGORY_PRODUCT_TYPES[String(category || '').trim()] || []
+const BEAUTY_CATEGORIES = Object.freeze(Object.keys(CATEGORY_PRODUCT_TYPES).filter(category => category !== 'Scented Candles'))
 
 const canonicalizeProductType = (category, productType) => {
   const value = String(productType || '').trim()
@@ -160,6 +161,7 @@ const isValidProductType = (category, productType) => (
 const isCosmeticsCategory = (category) => !['Scented Candles', 'Tools & Accessories'].includes(category)
 
 module.exports = {
+  BEAUTY_CATEGORIES,
   CATEGORY_PRODUCT_TYPES,
   canonicalizeProductType,
   getProductTypes,

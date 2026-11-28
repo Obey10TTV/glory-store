@@ -6,7 +6,7 @@ const {
   validateProduct,
   handleValidationErrors
 } = require('../middleware/security')
-const { canonicalizeProductType } = require('../utils/catalogTaxonomy')
+const { BEAUTY_CATEGORIES, canonicalizeProductType } = require('../utils/catalogTaxonomy')
 const {
   getEffectiveSellerPlan,
   getMarketplaceConfig,
@@ -67,7 +67,12 @@ router.get('/', async (req, res) => {
     const hasCatalogueQuery = Object.keys(req.query).length > 0
     const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1)
     const limit = Math.min(48, Math.max(1, Number.parseInt(req.query.limit, 10) || 24))
-    const query = { approvalStatus: 'approved', planVisibilityStatus: { $ne: 'paused' } }
+    const category = String(req.query.category || '').slice(0, 80)
+    const query = {
+      approvalStatus: 'approved',
+      planVisibilityStatus: { $ne: 'paused' },
+      category: { $in: category ? BEAUTY_CATEGORIES.filter(value => value === category) : BEAUTY_CATEGORIES }
+    }
     if (req.query.market) query.marketCode = normalizeMarketCode(req.query.market, 'GB')
     const q = String(req.query.q || '').trim().slice(0, 100)
     if (q) {
@@ -78,9 +83,8 @@ router.get('/', async (req, res) => {
         { description: new RegExp(escaped, 'i') }
       ]
     }
-    if (req.query.category) query.category = String(req.query.category).slice(0, 80)
     if (req.query.productType) {
-      const productType = canonicalizeProductType(query.category, req.query.productType)
+      const productType = canonicalizeProductType(category, req.query.productType)
       if (!productType) {
         return res.status(400).json({ message: 'Choose a product type that belongs to the selected category' })
       }
@@ -119,6 +123,7 @@ router.get('/', async (req, res) => {
       Product.distinct('category', {
         approvalStatus: 'approved',
         planVisibilityStatus: { $ne: 'paused' },
+        category: { $in: BEAUTY_CATEGORIES },
         ...(query.marketCode ? { marketCode: query.marketCode } : {})
       }),
       Product.distinct('brand', facetQuery),
@@ -158,6 +163,7 @@ router.get('/:id', async (req, res) => {
     const product = await Product.findOne({
       _id: req.params.id,
       approvalStatus: 'approved',
+      category: { $in: BEAUTY_CATEGORIES },
       planVisibilityStatus: { $ne: 'paused' }
     }).populate('seller', publicSellerFields)
     if (!product) {
