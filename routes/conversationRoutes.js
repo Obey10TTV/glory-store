@@ -198,18 +198,22 @@ router.post('/:id/transaction-confirmation', protect, conversationLimiter, async
       return res.status(400).json({ message: 'Both buyer and seller must participate in the conversation before confirming a transaction.' })
     }
 
-    const now = new Date()
     const isBuyer = String(conversation.buyer) === String(req.user._id)
-    if (isBuyer && !conversation.buyerConfirmedAt) conversation.buyerConfirmedAt = now
-    if (!isBuyer && !conversation.sellerConfirmedAt) conversation.sellerConfirmedAt = now
-
-    if (conversation.buyerConfirmedAt && conversation.sellerConfirmedAt) {
-      conversation.transactionStatus = 'confirmed'
-      conversation.completedAt = conversation.completedAt || now
-    } else {
-      conversation.transactionStatus = isBuyer ? 'buyer_confirmed' : 'seller_confirmed'
+    if (!isBuyer && !conversation.sellerConfirmedAt && req.body?.paymentChecked !== true) {
+      return res.status(400).json({ message: 'Confirm you received payment. For electronic payments, check that payment has cleared in your own bank or payment account.' })
     }
-    await conversation.save()
+    const confirmationField = isBuyer ? 'buyerConfirmedAt' : 'sellerConfirmedAt'
+    const otherConfirmation = isBuyer ? '$sellerConfirmedAt' : '$buyerConfirmedAt'
+    const hasOtherConfirmation = { $ne: [{ $ifNull: [otherConfirmation, null] }, null] }
+    const now = new Date()
+    const updated = await Conversation.updateOne({ _id: conversation._id, status: { $ne: 'blocked' } }, [
+      { $set: {
+        [confirmationField]: { $ifNull: [`$${confirmationField}`, now] },
+        transactionStatus: { $cond: [hasOtherConfirmation, 'confirmed', isBuyer ? 'buyer_confirmed' : 'seller_confirmed'] },
+        completedAt: { $cond: [hasOtherConfirmation, { $ifNull: ['$completedAt', now] }, '$$REMOVE'] }
+      } }
+    ])
+    if (!updated.matchedCount) return res.status(403).json({ message: 'This conversation is not available.' })
 
     const populated = await populateConversation(Conversation.findById(conversation._id))
     res.json(safeConversation(populated, req.user._id))

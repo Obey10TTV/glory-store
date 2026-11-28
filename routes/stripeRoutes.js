@@ -462,25 +462,8 @@ router.post('/seller/identity/session', protect, seller, async (req, res) => {
   }
 })
 
-router.post('/seller/identity/redact', protect, seller, async (req, res) => {
-  try {
-    if (!stripe) return res.status(503).json({ message: 'Hosted identity verification is not configured yet.' })
-    const user = await User.findById(req.user._id)
-      .select('+sellerProfile.identityVerification.sessionId')
-    if (!user || user.privacy?.deletionStatus !== 'pending') {
-      return res.status(403).json({ message: 'Identity redaction is available as part of a confirmed account-deletion request.' })
-    }
-    const identity = user.sellerProfile.identityVerification
-    if (!identity?.sessionId) return res.json({ status: 'not_started' })
-    const session = await stripe.identity.verificationSessions.redact(identity.sessionId)
-    identity.redactionRequestedAt = new Date()
-    identity.status = session.redaction?.status === 'redacted' ? 'redacted' : 'redaction_pending'
-    identity.redactedAt = identity.status === 'redacted' ? new Date() : undefined
-    await user.save()
-    res.json({ status: identity.status })
-  } catch (error) {
-    res.status(500).json({ message: 'Identity verification data could not be scheduled for redaction.' })
-  }
+router.post('/seller/identity/redact', protect, seller, (req, res) => {
+  res.status(410).json({ message: 'Request identity-data deletion through account privacy settings or contact Glory support for review.' })
 })
 
 router.post('/seller/subscription', protect, seller, async (req, res) => {

@@ -2,6 +2,7 @@ const REPORT_RULES = {
   unsafe_product: { priority: 'critical', triageMinutes: 60, resolutionHours: 24 },
   counterfeit: { priority: 'critical', triageMinutes: 60, resolutionHours: 24 },
   suspected_scam: { priority: 'high', triageMinutes: 240, resolutionHours: 72 },
+  payment_fraud: { priority: 'high', triageMinutes: 240, resolutionHours: 72 },
   prohibited_item: { priority: 'high', triageMinutes: 240, resolutionHours: 72 },
   misleading_listing: { priority: 'standard', triageMinutes: 24 * 60, resolutionHours: 7 * 24 },
   stolen_content: { priority: 'standard', triageMinutes: 24 * 60, resolutionHours: 7 * 24 },

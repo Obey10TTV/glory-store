@@ -13,6 +13,7 @@ const { getMarketplaceConfig } = require('../services/marketplaceService')
 const { enforceSellerPlanVisibility } = require('../services/sellerPlanEnforcementService')
 const { sendOrderStatusEmail } = require('../utils/email')
 const { recordAudit } = require('../utils/audit')
+const { hasOpenFraudCase } = require('../services/fraudCaseService')
 const { isCosmeticsCategory } = require('../utils/catalogTaxonomy')
 const { getRequiredSellerDocumentTypes, hasVerifiedSellerIdentity } = require('../utils/sellerVerification')
 const { buildEagerTransformations, buildImageProcessingRecord } = require('../utils/productImageProcessing')
@@ -116,11 +117,19 @@ router.delete('/users/:id', protect, admin, async (req, res) => {
     if (req.params.id === req.user._id.toString()) {
       return res.status(400).json({ message: 'You cannot delete your own administrator account' })
     }
+    const target = await User.findById(req.params.id).select('isSeller')
+    if (!target) return res.status(404).json({ message: 'User not found' })
+    if (await hasOpenFraudCase(target._id)) {
+      return res.status(409).json({ message: 'An open fraud case involves this account. Handle the request through the privacy review process.' })
+    }
+    if (target.isSeller) {
+      return res.status(409).json({ message: 'Seller deletion requires privacy review to reconcile verification and marketplace records.' })
+    }
     const orderCount = await Order.countDocuments({ buyer: req.params.id })
     if (orderCount > 0) {
       return res.status(409).json({ message: 'This account has order records and must be handled through the privacy workflow' })
     }
-    const user = await User.findByIdAndDelete(req.params.id)
+    const user = await User.findOneAndDelete({ _id: target._id, isSeller: { $ne: true } })
     if (!user) {
       return res.status(404).json({ message: 'User not found' })
     }
