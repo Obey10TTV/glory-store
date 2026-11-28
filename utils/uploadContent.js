@@ -32,6 +32,14 @@ const normalizeImage = async (file) => {
   }
 }
 
+const hasTransparentBackground = async (buffer) => {
+  const image = sharp(buffer)
+  if (!(await image.metadata()).hasAlpha) return false
+  const { channels } = await image.stats()
+  const alpha = channels.at(-1)
+  return alpha.min === 0 && alpha.max > 0
+}
+
 const normalizePdf = (buffer) => new Promise((resolve, reject) => {
   const bytes = Uint8Array.from(buffer)
   const worker = new Worker(path.join(__dirname, 'uploadPdfWorker.js'), {
@@ -88,5 +96,5 @@ const isNormalizedCampaignVideo = (asset) => (
 
 module.exports = {
   IMAGE_TYPES, VIDEO_TYPES, DOCUMENT_TYPES, CREATIVE_TYPES,
-  normalizeImage, normalizeVerificationDocument, campaignVideoTransform, isNormalizedCampaignVideo
+  normalizeImage, hasTransparentBackground, normalizeVerificationDocument, campaignVideoTransform, isNormalizedCampaignVideo
 }

@@ -1,5 +1,6 @@
 const express = require('express')
 const { BEAUTY_CATEGORIES } = require('../utils/catalogTaxonomy')
+const { withoutStockProductImages } = require('../utils/productImageProcessing')
 const Promotion = require('../models/promotion')
 const Product = require('../models/product')
 const AuditLog = require('../models/auditLog')
@@ -56,7 +57,7 @@ router.get('/homepage', async (req, res) => {
       .populate({
         path: 'listing',
         match: { approvalStatus: 'approved', category: { $in: BEAUTY_CATEGORIES }, planVisibilityStatus: { $ne: 'paused' }, countInStock: { $gt: 0 } },
-        select: 'name price compareAtPrice currency marketCode category image images brand rating numReviews countInStock seller approvalStatus',
+        select: 'name price compareAtPrice currency marketCode category image imageProcessing images brand rating numReviews countInStock seller approvalStatus',
         populate: {
           path: 'seller',
           select: 'name sellerProfile.storeName sellerProfile.verificationStatus'
@@ -85,7 +86,7 @@ router.get('/homepage', async (req, res) => {
           mediaUrl: promotion.creativeMediaUrl,
           ctaLabel: promotion.creativeCtaLabel
         } : null,
-        listing: promotion.listing
+        listing: withoutStockProductImages(promotion.listing)
       }))
 
     res.json({

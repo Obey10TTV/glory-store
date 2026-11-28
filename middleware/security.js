@@ -5,6 +5,7 @@ const xss = require('xss')
 const crypto = require('crypto')
 const { body, validationResult } = require('express-validator')
 const { BEAUTY_CATEGORIES, isCosmeticsCategory, isValidProductType } = require('../utils/catalogTaxonomy')
+const { isStockProductImage } = require('../utils/productImageProcessing')
 
 const isUnitedKingdom = (country = '') => (
   ['united kingdom', 'uk', 'great britain', 'gb'].includes(String(country).trim().toLowerCase())
@@ -377,13 +378,6 @@ const validateSecondFactor = [
     .withMessage('Enter a 6-digit code or a valid recovery code'),
 ]
 
-const validateSkinGuideMessage = [
-  body('message')
-    .trim()
-    .isLength({ min: 2, max: 600 })
-    .withMessage('Skin Guide questions must be between 2 and 600 characters')
-]
-
 const validateProduct = [
   body('name')
     .trim()
@@ -431,7 +425,9 @@ const validateProduct = [
     .withMessage('Brand must be between 2 and 80 characters'),
   body('image')
     .isURL({ protocols: ['http', 'https'], require_protocol: true })
-    .withMessage('Product image must be a valid URL'),
+    .withMessage('Product image must be a valid URL')
+    .custom(url => !isStockProductImage(url))
+    .withMessage('Upload a photograph of the exact product instead of a stock photo.'),
   body('imageProcessing.presentationBackground')
     .optional()
     .isIn(['white', 'black', 'berry'])
@@ -451,7 +447,9 @@ const validateProduct = [
   body('images.*')
     .optional()
     .isURL({ protocols: ['http', 'https'], require_protocol: true })
-    .withMessage('Every gallery image must be a valid URL'),
+    .withMessage('Every gallery image must be a valid URL')
+    .custom(url => !isStockProductImage(url))
+    .withMessage('Use photographs of the exact product in the gallery.'),
   body('variants')
     .optional()
     .isArray({ max: 30 })
@@ -477,7 +475,9 @@ const validateProduct = [
   body('variants.*.image')
     .optional({ checkFalsy: true })
     .isURL({ protocols: ['http', 'https'], require_protocol: true })
-    .withMessage('Variant images must be valid URLs'),
+    .withMessage('Variant images must be valid URLs')
+    .custom(url => !isStockProductImage(url))
+    .withMessage('Use photographs of the exact shade, size or variant.'),
   body('description')
     .trim()
     .isLength({ min: 40, max: 2000 })
@@ -854,7 +854,6 @@ module.exports = {
   validateEmailOnly,
   validateOtpOnly,
   validateSecondFactor,
-  validateSkinGuideMessage,
   validateProduct,
   validateConversationStart,
   validateConversationMessage,

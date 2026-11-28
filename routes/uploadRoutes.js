@@ -12,7 +12,7 @@ const {
 const { fileMatchesAllowedType, safeOriginalName } = require('../utils/fileValidation')
 const {
   IMAGE_TYPES, VIDEO_TYPES, DOCUMENT_TYPES, CREATIVE_TYPES,
-  normalizeImage, normalizeVerificationDocument, campaignVideoTransform, isNormalizedCampaignVideo
+  normalizeImage, hasTransparentBackground, normalizeVerificationDocument, campaignVideoTransform, isNormalizedCampaignVideo
 } = require('../utils/uploadContent')
 const {
   buildEagerTransformations,
@@ -103,7 +103,8 @@ router.post('/', protect, runUpload(upload.single('image'), async (req, res) => 
     const image = await normalizeImage(req.file)
 
     const isPrimaryProductImage = req.body.purpose === 'product_primary'
-    const productFolder = `glory-store/products/${req.user._id}`
+    const alreadyTransparent = isPrimaryProductImage && await hasTransparentBackground(image)
+    const productFolder = `glory-store/products/${req.user._id}${alreadyTransparent ? '/cutouts' : ''}`
 
     // The normalized image is the source for all marketplace delivery variants.
     const uploadResponse = await uploadBuffer(image, {
@@ -120,12 +121,14 @@ router.post('/', protect, runUpload(upload.single('image'), async (req, res) => 
     let imageProcessing
     if (isPrimaryProductImage && isOwnedProductImage(uploadResponse.public_id, req.user._id.toString())) {
       try {
-        await cloudinary.uploader.explicit(uploadResponse.public_id, {
-          type: 'upload',
-          resource_type: 'image',
-          eager: buildEagerTransformations(),
-          eager_async: true
-        })
+        if (!alreadyTransparent) {
+          await cloudinary.uploader.explicit(uploadResponse.public_id, {
+            type: 'upload',
+            resource_type: 'image',
+            eager: buildEagerTransformations(uploadResponse.public_id),
+            eager_async: true
+          })
+        }
         imageProcessing = buildImageProcessingRecord(cloudinary, {
           originalImageUrl: uploadResponse.secure_url,
           sourcePublicId: uploadResponse.public_id,
@@ -165,7 +168,7 @@ router.post('/reprocess-product-image', protect, verifiedSeller, async (req, res
     await cloudinary.uploader.explicit(sourcePublicId, {
       type: 'upload',
       resource_type: 'image',
-      eager: buildEagerTransformations(),
+      eager: buildEagerTransformations(sourcePublicId),
       eager_async: true
     })
 

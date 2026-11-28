@@ -14,7 +14,7 @@ const {
   normalizePaymentMethods
 } = require('../services/marketplaceService')
 const { enforceSellerPlanVisibility } = require('../services/sellerPlanEnforcementService')
-const { prepareProductImageProcessing } = require('../utils/productImageProcessing')
+const { prepareProductImageProcessing, withoutStockProductImages } = require('../utils/productImageProcessing')
 const cloudinary = require('cloudinary').v2
 
 cloudinary.config({
@@ -110,7 +110,7 @@ router.get('/', async (req, res) => {
     if (!hasCatalogueQuery) {
       // Preserve the legacy array response while preventing unbounded public
       // catalogue reads. Filtered catalogue requests retain pagination below.
-      return res.json(await productQuery.limit(48))
+      return res.json((await productQuery.limit(48)).map(withoutStockProductImages))
     }
 
     const facetQuery = { ...query }
@@ -129,7 +129,7 @@ router.get('/', async (req, res) => {
       Product.distinct('productType', facetQuery)
     ])
     res.json({
-      items: products,
+      items: products.map(withoutStockProductImages),
       pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
       facets: {
         categories: categories.sort(),
@@ -157,19 +157,19 @@ router.get('/suggestions', async (req, res) => {
     const prefix = new RegExp(`^${escaped}`, 'i')
     const contains = new RegExp(escaped, 'i')
     const load = (filter, limit) => Product.find({ ...base, ...filter })
-      .select('name brand category image price currency')
+      .select('name brand category image imageProcessing price currency')
       .sort({ name: 1, _id: 1 })
       .limit(limit)
       .maxTimeMS(2000)
       .lean()
 
     const startsWith = await load({ name: prefix }, 6)
-    if (startsWith.length === 6) return res.json({ items: startsWith })
+    if (startsWith.length === 6) return res.json({ items: startsWith.map(withoutStockProductImages) })
     const related = await load({
       _id: { $nin: startsWith.map(product => product._id) },
       $or: catalogueSearchFields.slice(0, 4).map(field => ({ [field]: contains }))
     }, 6 - startsWith.length)
-    res.json({ items: [...startsWith, ...related] })
+    res.json({ items: [...startsWith, ...related].map(withoutStockProductImages) })
   } catch (error) {
     res.status(503).json({ message: 'Product suggestions are temporarily unavailable.' })
   }
@@ -201,7 +201,7 @@ router.get('/:id', async (req, res) => {
     if (!product) {
       return res.status(404).json({ message: 'Product not found' })
     }
-    res.json(product)
+    res.json(withoutStockProductImages(product))
   } catch (error) {
     res.status(500).json({ message: error.message })
   }

@@ -125,6 +125,15 @@ app.use(requireTrustedBrowserOrigin)
 app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), stripeRoutes.handleWebhook)
 
 // 6. Body parser
+const parseSkinGuideBody = express.json({ limit: '4kb', strict: true, inflate: false })
+app.use('/api/skin-guide', (req, res, next) => {
+  const hasBody = Number(req.headers['content-length'] || 0) > 0 || Boolean(req.headers['transfer-encoding'])
+  if (hasBody && !req.is('application/json')) return res.status(415).json({ message: 'Skin Guide accepts JSON requests only.' })
+  parseSkinGuideBody(req, res, (error) => {
+    if (error) return res.status(error.status || 400).json({ message: 'Skin Guide could not accept this request.' })
+    next()
+  })
+})
 app.use(express.json({ limit: '256kb', strict: true }))
 app.use(express.urlencoded({ extended: true, limit: '64kb', parameterLimit: 100 }))
 app.use(cookieParser())

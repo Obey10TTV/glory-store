@@ -44,14 +44,13 @@ const isSafeLegacyImageUrl = (value) => {
     const url = new URL(value)
     if (url.protocol !== 'https:') return false
     const host = url.hostname.toLowerCase()
-    return host === 'images.pexels.com' || host === 'res.cloudinary.com'
+    return host === 'res.cloudinary.com'
   } catch {
     return false
   }
 }
 
-// Re-hosts only known, public legacy test assets. This creates derivatives and
-// preserves the old URL as the original evidence instead of replacing it.
+// Only reprocess existing hosted product photos. Legacy stock images need replacement.
 router.post('/products/image-processing/backfill', protect, admin, async (req, res) => {
   try {
     const limit = Math.min(25, Math.max(1, Number.parseInt(req.body.limit, 10) || 25))

@@ -11,10 +11,26 @@ const isOwnedProductImage = (publicId, userId) => (
   typeof publicId === 'string'
   && publicId.startsWith(`glory-store/products/${userId}/`)
 )
+const isTransparentProductSource = (publicId) => /^glory-store\/products\/[^/]+\/cutouts\/[^/]+$/.test(publicId)
 
-const buildTransformation = ({ width, height, quality }) => [
-  { effect: 'background_removal' },
-  { crop: 'trim' },
+const matchesProductImageSource = (originalImageUrl, sourcePublicId, cloudName) => {
+  try {
+    const url = new URL(originalImageUrl)
+    const path = decodeURIComponent(url.pathname)
+    const dot = path.lastIndexOf('.')
+    return url.protocol === 'https:'
+      && url.hostname === 'res.cloudinary.com'
+      && (!cloudName || path.startsWith(`/${cloudName}/image/upload/`))
+      && /\.(?:jpe?g|png|webp)$/i.test(path)
+      && path.slice(0, dot).endsWith(`/${sourcePublicId}`)
+  } catch {
+    return false
+  }
+}
+
+const buildTransformation = ({ width, height }, removeBackground = true) => [
+  ...(removeBackground ? [{ effect: 'background_removal' }] : []),
+  { effect: 'trim' },
   // The first frame deliberately leaves a 5% margin, then the second gives
   // every delivery size a consistent transparent canvas around the product.
   { width: Math.round(width * 0.9), height: Math.round(height * 0.9), crop: 'pad', background: 'transparent', gravity: 'center' },
@@ -25,8 +41,8 @@ const buildProcessingUrls = (cloudinary, publicId) => {
   const urlFor = (profile) => cloudinary.url(publicId, {
     secure: true,
     resource_type: 'image',
-    transformation: buildTransformation(profile),
-    fetch_format: 'auto',
+    transformation: buildTransformation(profile, !isTransparentProductSource(publicId)),
+    fetch_format: 'webp',
     quality: profile.quality
   })
 
@@ -38,9 +54,9 @@ const buildProcessingUrls = (cloudinary, publicId) => {
   }
 }
 
-const buildEagerTransformations = () => Object.values(IMAGE_PROFILES).map((profile) => ({
-  transformation: buildTransformation(profile),
-  fetch_format: 'auto',
+const buildEagerTransformations = (publicId = '') => Object.values(IMAGE_PROFILES).map((profile) => ({
+  transformation: buildTransformation(profile, !isTransparentProductSource(publicId)),
+  fetch_format: 'webp',
   quality: profile.quality
 }))
 
@@ -55,8 +71,8 @@ const buildImageProcessingRecord = (cloudinary, {
   originalImageUrl,
   sourcePublicId,
   ...buildProcessingUrls(cloudinary, sourcePublicId),
-  backgroundRemoved: false,
-  processingStatus,
+  backgroundRemoved: isTransparentProductSource(sourcePublicId),
+  processingStatus: isTransparentProductSource(sourcePublicId) ? 'completed' : processingStatus,
   processingError,
   useProcessedImage,
   presentationBackground: PRODUCT_IMAGE_BACKGROUNDS.includes(presentationBackground)
@@ -69,7 +85,8 @@ const prepareProductImageProcessing = (cloudinary, value, { originalImageUrl, us
   const presentationBackground = value?.presentationBackground
   const useProcessedImage = value?.useProcessedImage !== false
 
-  if (!sourcePublicId || (!isAdmin && !isOwnedProductImage(sourcePublicId, userId))) {
+  const cloudName = cloudinary.config?.()?.cloud_name
+  if (!sourcePublicId || !matchesProductImageSource(originalImageUrl, sourcePublicId, cloudName) || (!isAdmin && !isOwnedProductImage(sourcePublicId, userId))) {
     return {
       originalImageUrl,
       processedImageUrl: '',
@@ -99,10 +116,34 @@ const prepareProductImageProcessing = (cloudinary, value, { originalImageUrl, us
   })
 }
 
+const isStockProductImage = (url) => {
+  try {
+    return new URL(url).hostname.toLowerCase() === 'images.pexels.com'
+  } catch {
+    return false
+  }
+}
+
+const withoutStockProductImages = (product) => {
+  const fields = product.toJSON ? product.toJSON() : product
+  const publicFields = { ...fields }
+  const stockPrimary = isStockProductImage(fields.image)
+  const stockSource = isStockProductImage(fields.imageProcessing?.originalImageUrl)
+  if (stockPrimary) publicFields.image = ''
+  if (stockPrimary || stockSource) delete publicFields.imageProcessing
+  if (fields.images) publicFields.images = fields.images.filter(url => !isStockProductImage(url))
+  if (fields.variants) publicFields.variants = fields.variants.map(variant => (
+    isStockProductImage(variant.image) ? { ...variant, image: '' } : variant
+  ))
+  return publicFields
+}
+
 module.exports = {
   PRODUCT_IMAGE_BACKGROUNDS,
   buildEagerTransformations,
   buildImageProcessingRecord,
   isOwnedProductImage,
-  prepareProductImageProcessing
+  prepareProductImageProcessing,
+  isStockProductImage,
+  withoutStockProductImages
 }
