@@ -34,6 +34,9 @@ const publicSellerFields = [
   'sellerProfile.responseTimeCommitment'
 ].join(' ')
 
+const escapeSearchTerm = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const catalogueSearchFields = ['name', 'brand', 'category', 'productType', 'description']
+
 const canManageProduct = (product, req) => {
   const { user } = req
   const sellerId = product.seller?._id || product.seller
@@ -76,12 +79,8 @@ router.get('/', async (req, res) => {
     if (req.query.market) query.marketCode = normalizeMarketCode(req.query.market, 'GB')
     const q = String(req.query.q || '').trim().slice(0, 100)
     if (q) {
-      const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      query.$or = [
-        { name: new RegExp(escaped, 'i') },
-        { brand: new RegExp(escaped, 'i') },
-        { description: new RegExp(escaped, 'i') }
-      ]
+      const match = new RegExp(escapeSearchTerm(q), 'i')
+      query.$or = catalogueSearchFields.map(field => ({ [field]: match }))
     }
     if (req.query.productType) {
       const productType = canonicalizeProductType(category, req.query.productType)
@@ -140,6 +139,39 @@ router.get('/', async (req, res) => {
     })
   } catch (error) {
     res.status(500).json({ message: error.message })
+  }
+})
+
+router.get('/suggestions', async (req, res) => {
+  const term = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : ''
+  if (!term) return res.json({ items: [] })
+  try {
+    const marketCode = normalizeMarketCode(req.query.market, 'GB')
+    const base = {
+      marketCode,
+      approvalStatus: 'approved',
+      planVisibilityStatus: { $ne: 'paused' },
+      category: { $in: BEAUTY_CATEGORIES }
+    }
+    const escaped = escapeSearchTerm(term)
+    const prefix = new RegExp(`^${escaped}`, 'i')
+    const contains = new RegExp(escaped, 'i')
+    const load = (filter, limit) => Product.find({ ...base, ...filter })
+      .select('name brand category image price currency')
+      .sort({ name: 1, _id: 1 })
+      .limit(limit)
+      .maxTimeMS(2000)
+      .lean()
+
+    const startsWith = await load({ name: prefix }, 6)
+    if (startsWith.length === 6) return res.json({ items: startsWith })
+    const related = await load({
+      _id: { $nin: startsWith.map(product => product._id) },
+      $or: catalogueSearchFields.slice(0, 4).map(field => ({ [field]: contains }))
+    }, 6 - startsWith.length)
+    res.json({ items: [...startsWith, ...related] })
+  } catch (error) {
+    res.status(503).json({ message: 'Product suggestions are temporarily unavailable.' })
   }
 })
 
