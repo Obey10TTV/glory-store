@@ -8,6 +8,7 @@ const {
 } = require('../middleware/security')
 const { BEAUTY_CATEGORIES, canonicalizeProductType } = require('../utils/catalogTaxonomy')
 const {
+  MARKET_CODES,
   getEffectiveSellerPlan,
   getMarketplaceConfig,
   normalizeMarketCode,
@@ -36,6 +37,12 @@ const publicSellerFields = [
 
 const escapeSearchTerm = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const catalogueSearchFields = ['name', 'brand', 'category', 'productType', 'description']
+const matchSearchWords = (term, fields) => ({
+  $and: term.split(/\s+/).map(word => {
+    const match = new RegExp(escapeSearchTerm(word), 'i')
+    return { $or: fields.map(field => ({ [field]: match })) }
+  })
+})
 
 const canManageProduct = (product, req) => {
   const { user } = req
@@ -76,12 +83,10 @@ router.get('/', async (req, res) => {
       planVisibilityStatus: { $ne: 'paused' },
       category: { $in: category ? BEAUTY_CATEGORIES.filter(value => value === category) : BEAUTY_CATEGORIES }
     }
-    if (req.query.market) query.marketCode = normalizeMarketCode(req.query.market, 'GB')
     const q = String(req.query.q || '').trim().slice(0, 100)
-    if (q) {
-      const match = new RegExp(escapeSearchTerm(q), 'i')
-      query.$or = catalogueSearchFields.map(field => ({ [field]: match }))
-    }
+    if (req.query.market === 'all' && q) query.marketCode = { $in: MARKET_CODES }
+    else if (req.query.market) query.marketCode = normalizeMarketCode(req.query.market, 'GB')
+    if (q) Object.assign(query, matchSearchWords(q, catalogueSearchFields))
     if (req.query.productType) {
       const productType = canonicalizeProductType(category, req.query.productType)
       if (!productType) {
@@ -146,7 +151,9 @@ router.get('/suggestions', async (req, res) => {
   const term = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : ''
   if (!term) return res.json({ items: [] })
   try {
-    const marketCode = normalizeMarketCode(req.query.market, 'GB')
+    const marketCode = req.query.market === 'all'
+      ? { $in: MARKET_CODES }
+      : normalizeMarketCode(req.query.market, 'GB')
     const base = {
       marketCode,
       approvalStatus: 'approved',
@@ -155,9 +162,8 @@ router.get('/suggestions', async (req, res) => {
     }
     const escaped = escapeSearchTerm(term)
     const prefix = new RegExp(`^${escaped}`, 'i')
-    const contains = new RegExp(escaped, 'i')
     const load = (filter, limit) => Product.find({ ...base, ...filter })
-      .select('name brand category image imageProcessing price currency')
+      .select('name brand category image images imageProcessing marketCode price currency')
       .sort({ name: 1, _id: 1 })
       .limit(limit)
       .maxTimeMS(2000)
@@ -167,7 +173,7 @@ router.get('/suggestions', async (req, res) => {
     if (startsWith.length === 6) return res.json({ items: startsWith.map(withoutStockProductImages) })
     const related = await load({
       _id: { $nin: startsWith.map(product => product._id) },
-      $or: catalogueSearchFields.slice(0, 4).map(field => ({ [field]: contains }))
+      ...matchSearchWords(term, catalogueSearchFields.slice(0, 4))
     }, 6 - startsWith.length)
     res.json({ items: [...startsWith, ...related].map(withoutStockProductImages) })
   } catch (error) {
