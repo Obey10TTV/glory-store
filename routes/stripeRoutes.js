@@ -3,6 +3,8 @@ const Stripe = require('stripe')
 const { BEAUTY_CATEGORIES } = require('../utils/catalogTaxonomy')
 const router = express.Router()
 const { protect, seller, verifiedSeller, hasAdminAccess } = require('../middleware/auth')
+const { canSellAfterActivation, getSellerActivationStatus } = require('../services/sellerActivation')
+const { hashToken } = require('../utils/authSession')
 const Order = require('../models/order')
 const User = require('../models/user')
 const Product = require('../models/product')
@@ -204,32 +206,39 @@ const applySellerActivationSession = async (session) => {
   }
 
   const marketCode = normalizeMarketCode(session.metadata?.marketCode, 'GB')
-  const marketplace = getMarketplaceConfig(marketCode)
   const userId = session.metadata?.userId
   if (!userId) throw Object.assign(new Error('Seller activation metadata is incomplete'), { statusCode: 400 })
-  if (
-    session.currency !== String(marketplace.currency).toLowerCase()
-    || checkoutSubtotal(session) !== marketplace.sellerActivationFeePence
-  ) {
-    throw Object.assign(new Error('Seller activation currency or amount does not match'), { statusCode: 400 })
-  }
-
   const user = await User.findById(userId)
   if (!user?.isSeller) {
     throw Object.assign(new Error('Seller account not found'), { statusCode: 404 })
   }
-  if (normalizeMarketCode(user.sellerProfile.marketCode, 'GB') !== marketCode) {
-    throw Object.assign(new Error('Seller activation market does not match this store'), { statusCode: 409 })
+  const profile = user.sellerProfile
+  if (profile.activationPaymentReference !== session.id
+    || normalizeMarketCode(profile.marketCode, 'GB') !== marketCode) {
+    throw Object.assign(new Error('Seller activation checkout does not match this store'), { statusCode: 409 })
   }
-  if (user.sellerProfile.activationStatus === 'paid') return user
+  if (
+    session.currency !== String(profile.activationCurrency).toLowerCase()
+    || checkoutSubtotal(session) !== Number(profile.activationAmountPence)
+  ) {
+    throw Object.assign(new Error('Seller activation currency or amount does not match'), { statusCode: 400 })
+  }
 
-  user.sellerProfile.activationStatus = 'paid'
-  user.sellerProfile.activationAmountPence = marketplace.sellerActivationFeePence
-  user.sellerProfile.activationCurrency = marketplace.currency
-  user.sellerProfile.activationPaymentReference = session.id
-  user.sellerProfile.activationPaidAt = user.sellerProfile.activationPaidAt || new Date()
-  await user.save()
-  return user
+  if (profile.activationStatus === 'paid') return user
+
+  const updated = await User.findOneAndUpdate({
+    _id: user._id,
+    'sellerProfile.activationStatus': 'pending',
+    'sellerProfile.activationPaymentReference': session.id,
+    'sellerProfile.marketCode': marketCode
+  }, {
+    $set: {
+      'sellerProfile.activationStatus': 'paid',
+      'sellerProfile.activationPaidAt': new Date()
+    },
+    $unset: { 'sellerProfile.activationCheckoutExpiresAt': 1 }
+  }, { new: true })
+  return updated || User.findById(user._id)
 }
 
 const refundPromotionPayment = (session, promotion) => stripe.refunds.create({
@@ -375,7 +384,7 @@ router.get('/seller/status', protect, async (req, res) => {
     }
 
     res.json({
-      ...getSellerCommerceStatus(user, marketplace),
+      ...await getSellerCommerceStatus(user, marketplace),
       paymentMethods: marketplace.paymentMethods,
       sellerPlans: getSellerPlans(marketplace.marketCode).map(publicSellerPlan)
     })
@@ -627,8 +636,6 @@ router.post('/seller/subscription/portal', protect, seller, async (req, res) => 
 
 router.post('/seller/activation', protect, async (req, res) => {
   try {
-    if (!stripe) return res.status(503).json({ message: 'Seller activation payments are not configured yet' })
-
     const user = await User.findById(req.user._id)
     if (!user?.isSeller) return res.status(403).json({ message: 'Not authorized as seller' })
     const marketCode = normalizeMarketCode(user.sellerProfile.marketCode, 'GB')
@@ -642,14 +649,11 @@ router.post('/seller/activation', protect, async (req, res) => {
     if (user.sellerProfile.verificationStatus !== 'verified') {
       return res.status(403).json({ message: 'Seller verification must be approved before activation payment' })
     }
-    if (['paid', 'waived'].includes(user.sellerProfile.activationStatus)) {
+    if (!marketplace.sellerActivationRequired || canSellAfterActivation(await getSellerActivationStatus(user, marketplace))) {
       return res.json({ alreadyActive: true })
     }
-    if (!marketplace.sellerActivationRequired || marketplace.sellerActivationFeePence === 0) {
-      user.sellerProfile.activationStatus = 'waived'
-      user.sellerProfile.activationAmountPence = 0
-      await user.save()
-      return res.json({ alreadyActive: true })
+    if (!stripe || !marketplace.sellerActivationBillingEnabled) {
+      return res.status(503).json({ message: 'Seller activation checkout is currently unavailable.' })
     }
 
     if (
@@ -666,10 +670,16 @@ router.post('/seller/activation', protect, async (req, res) => {
       if (pendingSession.status === 'open' && pendingSession.url) {
         return res.json({ url: pendingSession.url, sessionId: pendingSession.id })
       }
+      if (pendingSession.status !== 'expired') {
+        return res.status(409).json({ message: 'Your activation payment is being confirmed. Try again shortly.' })
+      }
     }
 
+    const previousReference = user.sellerProfile.activationPaymentReference
+    const attempt = hashToken([user._id, marketCode, marketplace.sellerActivationFeePence, previousReference].join(':'))
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
+      payment_method_types: ['card'],
       customer_email: user.email,
       line_items: [{
         price_data: {
@@ -697,13 +707,23 @@ router.post('/seller/activation', protect, async (req, res) => {
       ...sellerCheckoutTaxSettings(),
       success_url: `${getClientOrigin()}/seller?activation=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${getClientOrigin()}/seller?activation=cancelled`
-    })
+    }, { idempotencyKey: `seller-activation-${attempt}` })
 
-    user.sellerProfile.activationStatus = 'pending'
-    user.sellerProfile.activationAmountPence = marketplace.sellerActivationFeePence
-    user.sellerProfile.activationCurrency = marketplace.currency
-    user.sellerProfile.activationPaymentReference = session.id
-    await user.save()
+    const saved = await User.updateOne({
+      _id: user._id,
+      'sellerProfile.marketCode': marketCode,
+      'sellerProfile.activationStatus': { $nin: ['paid', 'waived'] },
+      'sellerProfile.activationPaymentReference': { $in: previousReference ? [previousReference, session.id] : [null, '', session.id] }
+    }, {
+      $set: {
+        'sellerProfile.activationStatus': 'pending',
+        'sellerProfile.activationAmountPence': marketplace.sellerActivationFeePence,
+        'sellerProfile.activationCurrency': marketplace.currency,
+        'sellerProfile.activationPaymentReference': session.id,
+        'sellerProfile.activationCheckoutExpiresAt': new Date(session.expires_at * 1000)
+      }
+    })
+    if (!saved.matchedCount) return res.status(409).json({ message: 'Seller activation changed. Refresh and try again.' })
     res.json({ url: session.url, sessionId: session.id })
   } catch (error) {
     res.status(error.statusCode || 500).json({
@@ -950,7 +970,7 @@ router.post('/connect/onboard', protect, async (req, res) => {
     }
     if (
       marketplace.sellerActivationRequired
-      && !['paid', 'waived'].includes(user.sellerProfile.activationStatus)
+      && !canSellAfterActivation(await getSellerActivationStatus(user, marketplace))
     ) {
       return res.status(403).json({ message: 'Complete the seller activation payment first' })
     }

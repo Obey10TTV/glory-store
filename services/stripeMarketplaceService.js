@@ -1,4 +1,5 @@
 const User = require('../models/user')
+const { getSellerActivationStatus } = require('./sellerActivation')
 const { getEffectiveSellerPlan } = require('./marketplaceService')
 
 const updateConnectedAccountStatus = async (user, account) => {
@@ -14,14 +15,19 @@ const updateConnectedAccountStatus = async (user, account) => {
   return profile.payoutStatus
 }
 
-const getSellerCommerceStatus = (user, marketplace) => {
+const getSellerCommerceStatus = async (user, marketplace) => {
   const effectivePlan = getEffectiveSellerPlan(user.sellerProfile)
+  const activation = user.sellerProfile
+  const checkoutOpen = activation?.activationStatus === 'pending'
+    && activation.activationCurrency === marketplace.currency
+    && activation.activationCheckoutExpiresAt > new Date()
   return {
     activation: {
       required: marketplace.sellerActivationRequired,
-      feePence: marketplace.sellerActivationFeePence,
+      feePence: checkoutOpen ? activation.activationAmountPence : marketplace.sellerActivationFeePence,
       currency: marketplace.currency,
-      status: user.sellerProfile?.activationStatus || 'unpaid',
+      paymentAvailable: marketplace.sellerActivationBillingEnabled,
+      status: await getSellerActivationStatus(user, marketplace),
       paidAt: user.sellerProfile?.activationPaidAt
     },
     membership: {

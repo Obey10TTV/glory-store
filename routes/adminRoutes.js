@@ -9,6 +9,7 @@ const Promotion = require('../models/promotion')
 const cloudinary = require('cloudinary').v2
 const { protect, admin, superAdmin } = require('../middleware/auth')
 const { aggregateOrderStatus, recordConfirmedRefund, releaseOrderInventory } = require('../services/orderService')
+const { getSellerActivationStatus, canSellAfterActivation } = require('../services/sellerActivation')
 const { getMarketplaceConfig } = require('../services/marketplaceService')
 const { enforceSellerPlanVisibility } = require('../services/sellerPlanEnforcementService')
 const { sendOrderStatusEmail } = require('../utils/email')
@@ -307,7 +308,7 @@ router.put('/products/:id/status', protect, admin, async (req, res) => {
     }
 
     if (approvalStatus === 'approved') {
-      const marketplace = getMarketplaceConfig()
+      const marketplace = getMarketplaceConfig(product.marketCode)
       const productSeller = await User.findById(product.seller).select(
         'isAdmin isSeller isEmailVerified twoFactor.enabled sellerProfile.verificationStatus sellerProfile.activationStatus'
       )
@@ -317,7 +318,7 @@ router.put('/products/:id/status', protect, admin, async (req, res) => {
         && productSeller.twoFactor?.enabled
         && productSeller.sellerProfile?.verificationStatus === 'verified'
         && (!marketplace.sellerActivationRequired
-          || ['paid', 'waived'].includes(productSeller.sellerProfile?.activationStatus)))
+          || canSellAfterActivation(await getSellerActivationStatus(productSeller, marketplace))))
 
       if (!sellerCanPublish) {
         return res.status(400).json({

@@ -924,6 +924,11 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
     const requestedMarketCode = Object.prototype.hasOwnProperty.call(req.body, 'marketCode')
       ? normalizeMarketCode(req.body.marketCode, currentMarketCode)
       : currentMarketCode
+    if (requestedMarketCode !== currentMarketCode
+      && user.sellerProfile.activationStatus === 'pending'
+      && (!user.sellerProfile.activationCheckoutExpiresAt || user.sellerProfile.activationCheckoutExpiresAt > new Date())) {
+      return res.status(409).json({ message: 'Complete seller activation or wait for the open checkout to expire before changing market.' })
+    }
     if (
       requestedMarketCode !== user.sellerProfile.marketCode
       && user.sellerProfile.membershipPlanCode !== 'starter'
@@ -934,6 +939,14 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
       })
     }
 
+    if (requestedMarketCode !== currentMarketCode) {
+      const reference = user.sellerProfile.activationPaymentReference
+      user.$where = {
+        ...user.$where,
+        'sellerProfile.activationPaymentReference': reference || { $in: [null, ''] }
+      }
+    }
+
     allowedFields.forEach((field) => {
       if (Object.prototype.hasOwnProperty.call(req.body, field)) {
         user.sellerProfile[field] = req.body[field]
@@ -942,7 +955,7 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
     const marketplace = getMarketplaceConfig(requestedMarketCode)
     user.sellerProfile.marketCode = requestedMarketCode
     user.sellerProfile.country = marketplace.marketName
-    user.sellerProfile.activationCurrency = marketplace.currency
+    if (user.sellerProfile.activationStatus === 'unpaid') user.sellerProfile.activationCurrency = marketplace.currency
     user.sellerProfile.membershipCurrency = marketplace.currency
     user.sellerProfile.acceptedPaymentMethods = normalizePaymentMethods(
       user.sellerProfile.acceptedPaymentMethods,

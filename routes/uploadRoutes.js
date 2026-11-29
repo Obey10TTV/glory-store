@@ -97,7 +97,7 @@ const destroyAsset = (publicId, resourceType, type = 'upload') => cloudinary.upl
 }).catch(() => {})
 
 // UPLOAD IMAGE - POST /api/upload
-router.post('/', protect, runUpload(upload.single('image'), async (req, res) => {
+router.post('/', protect, verifiedSeller, runUpload(upload.single('image'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ message: 'No image file provided' })

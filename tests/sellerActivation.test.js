@@ -1,0 +1,60 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const User = require('../models/user')
+const Product = require('../models/product')
+const { verifiedSeller } = require('../middleware/auth')
+const { getMarketplaceConfig } = require('../services/marketplaceService')
+const { applySellerActivationSession } = require('../routes/stripeRoutes')
+
+const user = {
+  _id: '605bcca50301b661a8a5d930',
+  isSeller: true,
+  isEmailVerified: true,
+  twoFactor: { enabled: true },
+  sellerProfile: { marketCode: 'GB', verificationStatus: 'verified', activationStatus: 'unpaid' }
+}
+
+const gate = async (account) => {
+  let allowed = false
+  const res = { status(code) { this.code = code; return this }, json(payload) { this.payload = payload } }
+  await verifiedSeller({ user: account }, res, () => { allowed = true })
+  return { allowed, res }
+}
+
+test('activation defaults use each seller market currency', () => {
+  assert.deepEqual(['GB', 'US', 'CA'].map(market => {
+    const c = getMarketplaceConfig(market)
+    return [c.currency, c.sellerActivationFeeMinor, c.sellerActivationRequired]
+  }), [['GBP', 5000, true], ['USD', 6500, true], ['CAD', 9000, true]])
+})
+
+test('new unpaid sellers cannot upload; activated and existing sellers retain access', async t => {
+  const listing = t.mock.method(Product, 'exists', async () => null)
+  assert.equal((await gate(user)).res.code, 403)
+  const paid = { ...user, sellerProfile: { ...user.sellerProfile, activationStatus: 'paid' } }
+  assert.equal((await gate(paid)).allowed, true)
+  assert.equal(listing.mock.callCount(), 1)
+
+  listing.mock.mockImplementation(async () => ({ _id: 'existing-listing' }))
+  const waive = t.mock.method(User, 'findOneAndUpdate', async () => ({ sellerProfile: { activationStatus: 'waived' } }))
+  assert.equal((await gate(user)).allowed, true)
+  assert.equal(waive.mock.calls[0].arguments[1].$set['sellerProfile.activationStatus'], 'waived')
+})
+
+test('Stripe confirms the booked amount and session before unlocking the seller', async t => {
+  const pending = { ...user, sellerProfile: {
+    ...user.sellerProfile, activationStatus: 'pending', activationCurrency: 'GBP',
+    activationAmountPence: 4999, activationPaymentReference: 'cs_expected'
+  } }
+  const session = { id: 'cs_expected', payment_status: 'paid', currency: 'gbp', amount_subtotal: 4999, metadata: {
+    purpose: 'seller_activation', marketCode: 'GB', userId: user._id
+  } }
+  t.mock.method(User, 'findById', async () => pending)
+  const activate = t.mock.method(User, 'findOneAndUpdate', async () => ({ ...pending, sellerProfile: { ...pending.sellerProfile, activationStatus: 'paid' } }))
+  assert.equal(await applySellerActivationSession({ ...session, payment_status: 'unpaid' }), null)
+  await assert.rejects(applySellerActivationSession({ ...session, id: 'cs_other' }), /does not match this store/)
+  await assert.rejects(applySellerActivationSession({ ...session, amount_subtotal: 5000 }), /currency or amount/)
+  assert.equal(activate.mock.callCount(), 0)
+  assert.equal((await applySellerActivationSession(session)).sellerProfile.activationStatus, 'paid')
+  assert.equal(activate.mock.calls[0].arguments[0]['sellerProfile.activationStatus'], 'pending')
+})

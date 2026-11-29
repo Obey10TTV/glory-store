@@ -15,7 +15,7 @@ Glory is a classified beauty marketplace. It does not take buyer-to-seller payme
 | Scale | GBP 149 | 200 | 20% | Established catalogue |
 | Brand Partner | GBP 399 | 750 | 25% | High-volume brand with campaign support |
 
-An activation charge is disabled by default. If Glory later introduces one, it must fund a clearly described onboarding service and be displayed consistently in checkout, pricing, seller terms and invoices. It must never be described as buying verification.
+Seller registration is free. New sellers pay a one-time activation fee after verification and before their first product upload. The default amounts are £50 for the UK, US$65 for the US and C$90 for Canada. Sellers with previously submitted products retain access. Starter has no monthly fee.
 
 Listing capacity is enforced at creation and public visibility. When a paid entitlement ends, listings over the effective plan limit remain in the seller dashboard but are paused from public discovery. Eligible listings are restored up to the new limit after an upgrade.
 

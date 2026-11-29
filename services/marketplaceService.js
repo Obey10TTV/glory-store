@@ -37,6 +37,7 @@ const marketDefinitions = {
     currencyName: 'British pounds',
     billingProvider: 'stripe',
     starterListingLimit: 5,
+    activationFeeMinor: 5000,
     servicePaymentMethods: [
       { code: 'card', label: 'Card', description: 'Visa, Mastercard and other supported cards through Stripe.' }
     ]
@@ -50,6 +51,7 @@ const marketDefinitions = {
     currencyName: 'US dollars',
     billingProvider: 'stripe',
     starterListingLimit: 5,
+    activationFeeMinor: 6500,
     servicePaymentMethods: [
       { code: 'card', label: 'Card', description: 'Visa, Mastercard, American Express and supported cards through Stripe.' }
     ]
@@ -63,6 +65,7 @@ const marketDefinitions = {
     currencyName: 'Canadian dollars',
     billingProvider: 'stripe',
     starterListingLimit: 5,
+    activationFeeMinor: 9000,
     servicePaymentMethods: [
       { code: 'card', label: 'Card', description: 'Visa, Mastercard, American Express and supported cards through Stripe.' }
     ]
@@ -94,8 +97,8 @@ const getMarketplaceConfig = (marketCode) => {
   const directCheckoutEnabled = process.env.GLORY_DIRECT_CHECKOUT === 'true'
   const activationPrefix = market.code === 'GB' ? '' : `${market.code}_`
   const activationFee = readInteger(
-    process.env[`${activationPrefix}SELLER_ACTIVATION_FEE_MINOR`] || process.env.SELLER_ACTIVATION_FEE_PENCE,
-    0,
+    process.env[`${activationPrefix}SELLER_ACTIVATION_FEE_MINOR`] ?? (market.code === 'GB' ? process.env.SELLER_ACTIVATION_FEE_PENCE : undefined),
+    market.activationFeeMinor,
     { min: 0, max: 100000000 }
   )
 
@@ -112,7 +115,8 @@ const getMarketplaceConfig = (marketCode) => {
     billingEnabled: isBillingProviderEnabled(market.billingProvider),
     promotionBillingEnabled: isBillingProviderEnabled() && Boolean(process.env.STRIPE_WEBHOOK_SECRET),
     promotionTermsVersion: PROMOTION_TERMS_VERSION,
-    sellerActivationRequired: process.env[`${activationPrefix}SELLER_ACTIVATION_REQUIRED`] === 'true',
+    sellerActivationRequired: activationFee > 0 && process.env[`${activationPrefix}SELLER_ACTIVATION_REQUIRED`] !== 'false',
+    sellerActivationBillingEnabled: isBillingProviderEnabled() && Boolean(process.env.STRIPE_WEBHOOK_SECRET),
     sellerActivationFeeMinor: activationFee,
     sellerActivationFeePence: activationFee,
     platformCommissionBps: readInteger(

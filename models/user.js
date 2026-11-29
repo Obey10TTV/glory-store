@@ -330,6 +330,7 @@ const userSchema = new mongoose.Schema({
       default: ''
     },
     activationPaidAt: Date,
+    activationCheckoutExpiresAt: Date,
     membershipPlanCode: {
       type: String,
       enum: ['starter', 'studio', 'scale', 'partner'],
@@ -425,6 +426,7 @@ const removeSensitiveFields = (ret) => {
   }
   if (ret.sellerProfile) {
     delete ret.sellerProfile.stripeAccountId
+    delete ret.sellerProfile.activationCheckoutExpiresAt
     delete ret.sellerProfile.activationPaymentReference
     delete ret.sellerProfile.billingCustomerId
     delete ret.sellerProfile.billingSubscriptionId

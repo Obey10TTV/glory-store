@@ -64,7 +64,7 @@ router.get('/seller/status', protect, seller, async (req, res) => {
     const marketCode = normalizeMarketCode(user.sellerProfile?.marketCode, 'GB')
     const marketplace = getMarketplaceConfig(marketCode)
     res.json({
-      ...getSellerCommerceStatus(user, marketplace),
+      ...await getSellerCommerceStatus(user, marketplace),
       marketCode,
       marketName: marketplace.marketName,
       currency: marketplace.currency,

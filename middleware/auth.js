@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken')
 const User = require('../models/user')
 const { ACCESS_COOKIE, SESSION_IDLE_MS } = require('../utils/authSession')
+const { getSellerActivationStatus, canSellAfterActivation } = require('../services/sellerActivation')
 const { getMarketplaceConfig } = require('../services/marketplaceService')
 const { getJwtVerificationOptions } = require('../utils/runtimeSecurity')
 
@@ -72,7 +73,7 @@ const seller = (req, res, next) => {
 }
 
 // Listing submissions are limited to sellers who completed the trust flow.
-const verifiedSeller = (req, res, next) => {
+const verifiedSeller = async (req, res, next) => {
   if (hasAdminAccess(req)) {
     return next()
   }
@@ -89,18 +90,18 @@ const verifiedSeller = (req, res, next) => {
     return res.status(403).json({ message: 'Your seller profile must be verified before submitting listings.' })
   }
 
-  const marketplace = getMarketplaceConfig(req.user.sellerProfile?.marketCode)
-  if (
-    marketplace.sellerActivationRequired
-    && !['paid', 'waived'].includes(req.user.sellerProfile?.activationStatus)
-  ) {
-    return res.status(403).json({ message: 'Pay the seller activation fee before submitting listings.' })
-  }
-
   if (!req.user.twoFactor?.enabled) {
     return res.status(403).json({ message: 'Enable two-factor authentication before managing listings.' })
   }
 
+  try {
+    const marketplace = getMarketplaceConfig(req.user.sellerProfile?.marketCode)
+    if (marketplace.sellerActivationRequired && !canSellAfterActivation(await getSellerActivationStatus(req.user, marketplace))) {
+      return res.status(403).json({ message: 'Pay the one-time seller activation fee before uploading or submitting products.' })
+    }
+  } catch {
+    return res.status(503).json({ message: 'Seller activation could not be checked. Try again shortly.' })
+  }
   return next()
 }
 
