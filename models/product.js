@@ -76,6 +76,7 @@ const productSchema = new mongoose.Schema({
     default: 'GBP',
     required: true
   },
+  catalogueReferenceId: { type: mongoose.Schema.Types.ObjectId },
   compareAtPrice: { type: Number, min: 0 },
   sku: { type: String, trim: true, uppercase: true, maxlength: 64, default: '' },
   size: { type: String, trim: true, maxlength: 80, default: '' },

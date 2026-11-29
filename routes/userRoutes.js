@@ -903,6 +903,7 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
     const allowedFields = [
       'brandName',
       'storeName',
+      'storefrontTheme',
       'bio',
       'businessEmail',
       'phone',

@@ -161,7 +161,7 @@ router.get('/suggestions', async (req, res) => {
     const escaped = escapeSearchTerm(term)
     const prefix = new RegExp(`^${escaped}`, 'i')
     const load = (filter, limit) => Product.find({ ...base, ...filter })
-      .select('name brand category image images imageProcessing marketCode price currency')
+      .select('name brand category image images imageProcessing marketCode price currency catalogueReferenceId')
       .sort({ name: 1, _id: 1 })
       .limit(limit)
       .maxTimeMS(2000)

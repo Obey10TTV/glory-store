@@ -1,0 +1,39 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { Types } = require('mongoose')
+const Product = require('../models/product')
+const { syncRegionalCatalogue } = require('../services/regionalCatalogue')
+
+test('copies launch products to both regional catalogues without creating seller stock', async t => {
+  const source = {
+    _id: new Types.ObjectId('6a1aec0cfab7706bebb46e19'), name: 'Serum', brand: 'Test Beauty',
+    price: 20, category: 'Skincare', description: 'A test product', image: '/example.webp',
+    countInStock: 50, variants: [{ name: '30 ml', price: 23, countInStock: 12 }]
+  }
+  t.mock.method(Product, 'find', filter => {
+    assert.equal(filter.marketCode, 'GB')
+    assert.equal(filter.approvalStatus, 'approved')
+    assert.equal(filter._id.$in.length, 27)
+    assert.ok(filter._id.$in.includes(String(source._id)))
+    assert.ok(!filter._id.$in.includes('6a1aec0cfab7706bebb46e30'))
+    return { lean: async () => [source] }
+  })
+  const bulk = t.mock.method(Product, 'bulkWrite', async () => {})
+  const pause = t.mock.method(Product, 'updateMany', async () => {})
+  await syncRegionalCatalogue()
+  await syncRegionalCatalogue()
+  const [operations] = bulk.mock.calls[0].arguments
+  assert.deepEqual(operations, bulk.mock.calls[1].arguments[0])
+  assert.equal(operations.length, 2)
+  assert.deepEqual(operations.map(({ updateOne }) => {
+    assert.notEqual(String(updateOne.filter._id), String(source._id))
+    assert.equal(updateOne.filter.catalogueReferenceId, source._id)
+    assert.equal(updateOne.upsert, true)
+    const preview = updateOne.update.$set
+    assert.equal(preview.countInStock, 0)
+    assert.equal(preview.variants[0].countInStock, 0)
+    assert.equal(preview.seller, undefined)
+    return [preview.marketCode, preview.currency, preview.price]
+  }), [['US', 'USD', 26.21], ['CA', 'CAD', 37.34]])
+  assert.deepEqual(pause.mock.calls[0].arguments[0].catalogueReferenceId.$nin, [source._id])
+})

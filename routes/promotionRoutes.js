@@ -129,7 +129,7 @@ router.get('/storefront/:sellerId', async (req, res) => {
     const now = new Date()
     const [firstProduct, total, products, campaigns] = await Promise.all([
       Product.findOne(filter).select('brand seller')
-        .populate('seller', 'sellerProfile.storeName sellerProfile.brandName').lean(),
+        .populate('seller', 'sellerProfile.storeName sellerProfile.brandName sellerProfile.storefrontTheme').lean(),
       Product.countDocuments(filter),
       Product.find(filter).select(storefrontProductFields).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit),
       Promotion.find({
@@ -150,6 +150,7 @@ router.get('/storefront/:sellerId', async (req, res) => {
       store: {
         name: profile?.storeName || profile?.brandName || firstProduct.brand,
         marketCode,
+        ...(profile?.storefrontTheme && { theme: profile.storefrontTheme }),
         ...(campaign && {
           promotion: {
             placement: campaign.placement,

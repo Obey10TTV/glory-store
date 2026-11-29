@@ -44,6 +44,7 @@ const { assertProductionSecurityConfig } = require('./utils/runtimeSecurity')
 const { releaseExpiredReservations } = require('./services/reservationService')
 const { migrateLegacyProductReviews } = require('./services/reviewMigrationService')
 const { migrateLegacyMarketplaceRecords } = require('./services/marketMigrationService')
+const { syncRegionalCatalogue } = require('./services/regionalCatalogue')
 const { ensurePromotionSchedulingIndexes, runPromotionMaintenance } = require('./services/promotionService')
 
 const app = express()
@@ -188,6 +189,7 @@ const connectDatabase = async () => {
     if (marketsMigrated) logger.info('Legacy marketplace records migrated to regional markets')
     await ensurePromotionSchedulingIndexes()
     await runPromotionMaintenance()
+    await syncRegionalCatalogue()
   } catch (err) {
     logger.error({ type: 'DATABASE_STARTUP_FAILED', message: sanitizeErrorMessage(err.message) })
   }

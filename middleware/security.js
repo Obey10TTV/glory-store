@@ -721,6 +721,10 @@ const validateSellerProfile = [
     .trim()
     .isLength({ min: 2, max: 80 })
     .withMessage('Store name must be between 2 and 80 characters'),
+  body('storefrontTheme')
+    .optional()
+    .isIn(['rose', 'ivory', 'plum'])
+    .withMessage('Choose an available storefront theme'),
   body('bio')
     .optional({ checkFalsy: true })
     .trim()
