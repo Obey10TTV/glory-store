@@ -1,4 +1,5 @@
 const express = require('express')
+const { isValidObjectId } = require('mongoose')
 const { BEAUTY_CATEGORIES } = require('../utils/catalogTaxonomy')
 const { withoutStockProductImages } = require('../utils/productImageProcessing')
 const Promotion = require('../models/promotion')
@@ -9,6 +10,7 @@ const { validatePromotionCheckout, handleValidationErrors } = require('../middle
 const {
   getPromotionPlan,
   getPromotionPlans,
+  getPromotionTier,
   normalizeMarketCode,
   pricePromotionForSeller
 } = require('../services/marketplaceService')
@@ -31,12 +33,29 @@ const publicPlan = (plan) => ({
   marketCode: plan.marketCode,
   billingProvider: plan.billingProvider,
   durationDays: plan.durationDays,
-  requiresCreative: plan.requiresCreative
+  requiresCreative: plan.requiresCreative,
+  tier: plan.tier
 })
 
 router.get('/plans', (req, res) => {
   const marketCode = normalizeMarketCode(req.query.market, 'GB')
   res.json({ marketCode, items: getPromotionPlans(marketCode).map(publicPlan) })
+})
+
+const storefrontProductFields = 'name brand price compareAtPrice currency marketCode category image imageProcessing images rating numReviews countInStock variants._id variants.countInStock'
+
+const visibleListings = {
+  approvalStatus: 'approved',
+  category: { $in: BEAUTY_CATEGORIES },
+  planVisibilityStatus: { $ne: 'paused' }
+}
+
+const publicCreative = promotion => ({
+  type: promotion.creativeType || 'video',
+  headline: promotion.creativeHeadline,
+  copy: promotion.creativeCopy,
+  mediaUrl: promotion.creativeMediaUrl,
+  ctaLabel: promotion.creativeCtaLabel
 })
 
 router.get('/homepage', async (req, res) => {
@@ -56,8 +75,8 @@ router.get('/homepage', async (req, res) => {
       .limit(limit)
       .populate({
         path: 'listing',
-        match: { approvalStatus: 'approved', category: { $in: BEAUTY_CATEGORIES }, planVisibilityStatus: { $ne: 'paused' }, countInStock: { $gt: 0 } },
-        select: 'name price compareAtPrice currency marketCode category image imageProcessing images brand rating numReviews countInStock variants._id variants.countInStock seller approvalStatus',
+        match: { ...visibleListings, marketCode, countInStock: { $gt: 0 } },
+        select: storefrontProductFields + ' seller approvalStatus',
         populate: {
           path: 'seller',
           select: 'name sellerProfile.storeName sellerProfile.verificationStatus'
@@ -73,19 +92,14 @@ router.get('/homepage', async (req, res) => {
     const promotions = [...featuredPromotions, ...videoPromotions, ...heroPromotions]
 
     const items = promotions
-      .filter((promotion) => promotion.listing)
+      .filter(promotion => promotion.listing?.seller && String(promotion.listing.seller._id) === String(promotion.seller))
       .map((promotion) => ({
         id: promotion._id,
         placement: promotion.placement,
         label: 'Sponsored',
         endsAt: promotion.endsAt,
-        creative: promotion.placement !== 'homepage_featured' ? {
-          type: promotion.creativeType || 'video',
-          headline: promotion.creativeHeadline,
-          copy: promotion.creativeCopy,
-          mediaUrl: promotion.creativeMediaUrl,
-          ctaLabel: promotion.creativeCtaLabel
-        } : null,
+        tier: getPromotionTier(promotion.placement, promotion.planCode),
+        creative: promotion.placement === 'homepage_featured' ? null : publicCreative(promotion),
         listing: withoutStockProductImages(promotion.listing)
       }))
 
@@ -98,6 +112,58 @@ router.get('/homepage', async (req, res) => {
     })
   } catch (error) {
     res.status(500).json({ message: 'Unable to load sponsored listings.' })
+  }
+})
+
+router.get('/storefront/:sellerId', async (req, res) => {
+  const { sellerId } = req.params
+  const missing = { message: 'This storefront is unavailable.' }
+  if (!isValidObjectId(sellerId)) return res.status(404).json(missing)
+
+  try {
+    res.setHeader('Cache-Control', 'no-store')
+    const marketCode = normalizeMarketCode(req.query.market, 'GB')
+    const page = Math.min(1000, Math.max(1, Number.parseInt(req.query.page, 10) || 1))
+    const limit = 24
+    const filter = { ...visibleListings, seller: sellerId, marketCode }
+    const now = new Date()
+    const [firstProduct, total, products, campaigns] = await Promise.all([
+      Product.findOne(filter).select('brand seller')
+        .populate('seller', 'sellerProfile.storeName sellerProfile.brandName').lean(),
+      Product.countDocuments(filter),
+      Product.find(filter).select(storefrontProductFields).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit),
+      Promotion.find({
+        seller: sellerId, marketCode, status: 'active',
+        placement: { $in: ['homepage_hero', 'homepage_video'] },
+        creativeReviewStatus: 'approved',
+        creativeMediaUrl: { $ne: '' },
+        startsAt: { $lte: now }, endsAt: { $gt: now }
+      }).sort({ placement: 1, startsAt: -1 }).limit(8)
+        .populate({ path: 'listing', match: { ...filter, countInStock: { $gt: 0 } }, select: '_id' })
+        .lean()
+    ])
+    if (!firstProduct?.seller) return res.status(404).json(missing)
+
+    const campaign = campaigns.find(item => item.listing && item.creativeMediaUrl)
+    const profile = firstProduct.seller.sellerProfile
+    return res.json({
+      store: {
+        name: profile?.storeName || profile?.brandName || firstProduct.brand,
+        marketCode,
+        ...(campaign && {
+          promotion: {
+            placement: campaign.placement,
+            mediaUrl: campaign.creativeMediaUrl,
+            mediaType: campaign.creativeType,
+            featuredProductId: campaign.listing._id
+          }
+        })
+      },
+      items: products.map(withoutStockProductImages),
+      pagination: { page, total, pages: Math.ceil(total / limit) }
+    })
+  } catch {
+    return res.status(503).json({ message: 'This storefront could not load. Try again shortly.' })
   }
 })
 

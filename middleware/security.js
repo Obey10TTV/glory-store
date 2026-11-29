@@ -225,6 +225,26 @@ const ipProtection = (req, res, next) => {
 }
 
 // ── 4. INPUT VALIDATION RULES ──
+const strongPassword = () => body('password')
+  .isString().withMessage('Enter a password').bail()
+  .isLength({ min: 10, max: 128 })
+  .withMessage('Password must be between 10 and 128 characters')
+  .matches(/[a-z]/)
+  .withMessage('Password must contain a lowercase letter')
+  .matches(/[A-Z]/)
+  .withMessage('Password must contain an uppercase letter')
+  .matches(/\d/)
+  .withMessage('Password must contain at least one number')
+  .matches(/[^A-Za-z0-9]/)
+  .withMessage('Password must contain a special character')
+
+const validatePasswordReset = [
+  body('token').isString().bail().matches(/^[a-f0-9]{24}\.[A-Za-z0-9_-]{43}$/)
+    .withMessage('This reset link is invalid. Request a new link.'),
+  strongPassword().bail().custom(value => Buffer.byteLength(value, 'utf8') <= 72)
+    .withMessage('Use a password that takes up 72 bytes or fewer')
+]
+
 const validateRegister = [
   body('name')
     .trim()
@@ -236,17 +256,7 @@ const validateRegister = [
     .isEmail()
     .normalizeEmail()
     .withMessage('Please provide a valid email'),
-  body('password')
-    .isLength({ min: 10, max: 128 })
-    .withMessage('Password must be between 10 and 128 characters')
-    .matches(/[a-z]/)
-    .withMessage('Password must contain a lowercase letter')
-    .matches(/[A-Z]/)
-    .withMessage('Password must contain an uppercase letter')
-    .matches(/\d/)
-    .withMessage('Password must contain at least one number')
-    .matches(/[^A-Za-z0-9]/)
-    .withMessage('Password must contain a special character'),
+  strongPassword(),
   body('isSeller')
     .optional()
     .isBoolean()
@@ -285,18 +295,7 @@ const validateUpdateProfile = [
     .withMessage('Name must be between 2 and 50 characters')
     .matches(/^[a-zA-Z\s]+$/)
     .withMessage('Name can only contain letters and spaces'),
-  body('password')
-    .optional({ checkFalsy: true })
-    .isLength({ min: 10, max: 128 })
-    .withMessage('Password must be between 10 and 128 characters')
-    .matches(/[a-z]/)
-    .withMessage('Password must contain a lowercase letter')
-    .matches(/[A-Z]/)
-    .withMessage('Password must contain an uppercase letter')
-    .matches(/\d/)
-    .withMessage('Password must contain at least one number')
-    .matches(/[^A-Za-z0-9]/)
-    .withMessage('Password must contain a special character'),
+  strongPassword().optional({ checkFalsy: true }),
 ]
 
 const validateLogin = [
@@ -853,6 +852,7 @@ module.exports = {
   validateRegister,
   validateUpdateProfile,
   validateLogin,
+  validatePasswordReset,
   validateGoogleAuth,
   validateGoogleLink,
   validateEmailOtp,

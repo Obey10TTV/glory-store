@@ -114,6 +114,17 @@ const sendOtpEmail = async ({ to, code, purpose = 'verify-email' }) => {
   })
 }
 
+const sendPasswordResetEmail = async ({ to, link }) => {
+  const transport = getTransporter()
+  if (!transport) throw new Error('Email service is not configured')
+  await transport.mailer.sendMail({
+    from: transport.from,
+    to,
+    subject: 'Reset your Glory password',
+    text: `Use this link to set a new Glory password. It expires in 30 minutes and can only be used once.\n\n${link}\n\nIf you did not request a reset, you can ignore this email.`
+  })
+}
+
 const sendOrderStatusEmail = async ({ order, status, trackingNumber = '' }) => {
   const to = order.buyer?.email
   if (!to) return
@@ -179,4 +190,4 @@ const sendTrustSafetyAlert = async ({ reportId, listingId, reason, priority, tri
   return true
 }
 
-module.exports = { getEmailTransportConfig, sendOtpEmail, sendOrderStatusEmail, sendPrivacyRequestEmail, sendTrustSafetyAlert }
+module.exports = { getEmailTransportConfig, sendOtpEmail, sendPasswordResetEmail, sendOrderStatusEmail, sendPrivacyRequestEmail, sendTrustSafetyAlert }

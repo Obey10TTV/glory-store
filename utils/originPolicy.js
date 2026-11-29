@@ -26,6 +26,22 @@ const getAllowedOrigins = (env = process.env) => {
   return [...new Set([...defaults, ...configured])]
 }
 
+const getAppOrigin = (env = process.env) => {
+  const production = env.NODE_ENV === 'production'
+  const preferred = normalizeOrigin(env.CLIENT_ORIGIN || env.CLIENT_URL || env.FRONTEND_URL)
+  if (preferred) {
+    try {
+      const url = new URL(preferred)
+      if (url.origin === preferred && (url.protocol === 'https:' || (!production && url.protocol === 'http:'))) {
+        return preferred
+      }
+    } catch {
+      // Use the deployment's default origin when the configured URL is invalid.
+    }
+  }
+  return (production ? PRODUCTION_ORIGINS : LOCAL_ORIGINS)[0]
+}
+
 const isAllowedOrigin = (origin, env = process.env) => getAllowedOrigins(env).includes(normalizeOrigin(origin))
 
 const requireTrustedBrowserOrigin = (req, res, next) => {
@@ -40,4 +56,4 @@ const requireTrustedBrowserOrigin = (req, res, next) => {
   return res.status(403).json({ message: 'This request origin is not allowed.' })
 }
 
-module.exports = { getAllowedOrigins, isAllowedOrigin, requireTrustedBrowserOrigin }
+module.exports = { getAllowedOrigins, getAppOrigin, isAllowedOrigin, requireTrustedBrowserOrigin }

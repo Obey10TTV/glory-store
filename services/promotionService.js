@@ -9,16 +9,15 @@ const readPromotionCapacity = (marketCode = 'GB', placement = 'homepage_featured
       || process.env[`HOMEPAGE_${placementKey}_CAPACITY`],
     10
   )
-  const defaultCapacity = ['homepage_video', 'homepage_hero'].includes(placement) ? 1 : 4
+  const defaultCapacity = ['homepage_video', 'homepage_hero'].includes(placement) ? 1 : 8
   const requestedCapacity = Number.isInteger(configured) && configured >= 1 && configured <= 32
     ? configured
     : defaultCapacity
 
-  // Homepage video is a premium takeover, rather than a crowded sequence of ads.
-  // Spotlights stay intentionally limited so each paid placement remains visible.
+  // Creative campaigns have one slot per placement. Spotlights use the horizontal ad rail.
   return ['homepage_video', 'homepage_hero'].includes(placement)
     ? 1
-    : Math.min(requestedCapacity, 4)
+    : Math.min(requestedCapacity, 8)
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000

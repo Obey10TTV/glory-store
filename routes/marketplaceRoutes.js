@@ -36,7 +36,8 @@ const publicPromotionPlan = (plan) => ({
   billingProvider: plan.billingProvider,
   durationDays: plan.durationDays,
   recommended: plan.recommended,
-  requiresCreative: plan.requiresCreative
+  requiresCreative: plan.requiresCreative,
+  tier: plan.tier
 })
 
 router.get('/markets', (req, res) => {

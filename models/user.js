@@ -2,6 +2,7 @@ const mongoose = require('mongoose')
 const bcrypt = require('bcryptjs')
 
 const BCRYPT_ROUNDS = Math.max(12, Number(process.env.BCRYPT_ROUNDS || 12))
+const hashPassword = (password) => bcrypt.hash(password, BCRYPT_ROUNDS)
 
 const otpChallengeSchema = new mongoose.Schema({
   codeHash: {
@@ -94,6 +95,14 @@ const userSchema = new mongoose.Schema({
   emailVerification: {
     type: otpChallengeSchema,
     default: () => ({})
+  },
+  passwordReset: {
+    type: new mongoose.Schema({
+      tokenHash: String,
+      expiresAt: Date,
+      requestedAt: Date
+    }, { _id: false }),
+    select: false
   },
   twoFactor: {
     enabled: {
@@ -397,6 +406,7 @@ const userSchema = new mongoose.Schema({
 
 const removeSensitiveFields = (ret) => {
   delete ret.password
+  delete ret.passwordReset
   delete ret.googleSubject
   delete ret.isSuperAdmin
   delete ret.emailVerification
@@ -439,9 +449,10 @@ userSchema.pre('save', async function() {
   if (!this.isModified('password') || !this.password) {
     return
   }
-  const salt = await bcrypt.genSalt(BCRYPT_ROUNDS)
-  this.password = await bcrypt.hash(this.password, salt)
+  this.password = await hashPassword(this.password)
 })
+
+userSchema.statics.hashPassword = hashPassword
 
 userSchema.methods.matchPassword = async function(enteredPassword) {
   if (!this.password) {

@@ -1,0 +1,72 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const Product = require('../models/product')
+const Promotion = require('../models/promotion')
+const router = require('../routes/promotionRoutes')
+const { getPromotionTier } = require('../services/marketplaceService')
+
+const seller = '605bcca50301b661a8a5d930'
+const ad = { _id: '605bcca50301b661a8a5d961', name: 'Serum' }
+
+test('promotion tiers preserve the existing placement packages', () => {
+  assert.equal(getPromotionTier('homepage_featured', 'homepage_spotlight_7'), 'regular')
+  assert.equal(getPromotionTier('homepage_featured', 'homepage_spotlight_30'), 'basic')
+  assert.equal(getPromotionTier('homepage_video', 'homepage_video_7'), 'premium')
+  assert.equal(getPromotionTier('homepage_hero', 'homepage_hero_7'), 'premium')
+})
+
+test('storefront scopes products and premium creative to the seller and market', async t => {
+  const chain = data => ({
+    select() { return this },
+    populate() { return this },
+    lean() { return Promise.resolve(data) },
+    sort() { return this },
+    skip() { return this },
+    limit() { return this }
+  })
+  const checkFilter = filter => {
+    assert.equal(filter.seller, seller)
+    assert.equal(filter.marketCode, 'CA')
+    assert.equal(filter.approvalStatus, 'approved')
+    assert.deepEqual(filter.planVisibilityStatus, { $ne: 'paused' })
+  }
+  t.mock.method(Product, 'findOne', filter => {
+    checkFilter(filter)
+    return chain({ brand: 'Glory Beauty', seller: { sellerProfile: { storeName: 'Glory Boutique', phone: 'private' } } })
+  })
+  t.mock.method(Product, 'countDocuments', async filter => { checkFilter(filter); return 1 })
+  t.mock.method(Product, 'find', filter => {
+    checkFilter(filter)
+    const result = chain([ad])
+    result.limit = async () => [ad]
+    return result
+  })
+  const validCampaign = { listing: ad, placement: 'homepage_video', creativeMediaUrl: 'https://example.test/creative.mp4', creativeType: 'video', paymentReference: 'private' }
+  let campaigns = [validCampaign]
+  t.mock.method(Promotion, 'find', filter => {
+    assert.equal(filter.seller, seller)
+    assert.equal(filter.marketCode, 'CA')
+    assert.equal(filter.status, 'active')
+    assert.equal(filter.creativeReviewStatus, 'approved')
+    assert.ok(filter.startsAt.$lte instanceof Date)
+    assert.ok(filter.endsAt.$gt instanceof Date)
+    const result = chain(campaigns)
+    result.populate = ({ match }) => { checkFilter(match); return result }
+    return result
+  })
+  const handler = router.stack.find(layer => layer.route?.path === '/storefront/:sellerId').route.stack[0].handle
+  const respond = async () => {
+    const res = { setHeader() {}, json(payload) { this.payload = payload; return this } }
+    await handler({ params: { sellerId: seller }, query: { market: 'CA' } }, res)
+    return res.payload
+  }
+  const premium = await respond()
+  assert.deepEqual(premium.store, {
+    name: 'Glory Boutique', marketCode: 'CA',
+    promotion: { placement: 'homepage_video', mediaUrl: validCampaign.creativeMediaUrl, mediaType: 'video', featuredProductId: ad._id }
+  })
+  assert.deepEqual(premium.items, [ad])
+  campaigns = [{ ...validCampaign, listing: null }]
+  const regular = await respond()
+  assert.deepEqual(regular.store, { name: 'Glory Boutique', marketCode: 'CA' })
+})

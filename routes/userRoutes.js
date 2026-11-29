@@ -6,8 +6,12 @@ const Order = require('../models/order')
 const Product = require('../models/product')
 const Review = require('../models/review')
 const { protect } = require('../middleware/auth')
+const { requestPasswordReset, confirmPasswordReset } = require('../services/passwordReset')
 const {
   authLimiter,
+  otpLimiter,
+  otpAccountLimiter,
+  validatePasswordReset,
   validateRegister,
   validateLogin,
   validateGoogleAuth,
@@ -74,6 +78,7 @@ const establishSession = async (user, req, res, { mfaVerified = false } = {}) =>
   const { refreshToken, session } = createSession(req)
   session.mfaVerified = mfaVerified
   user.authSessions.push(session)
+  user.$where = { ...user.$where, password: user.password ?? null }
   await user.save()
   setAuthCookies(res, { userId: user._id, sessionId: session.sessionId, refreshToken })
 }
@@ -105,6 +110,7 @@ const sendChallenge = async (user, challenge, assignChallenge, purpose) => {
 
   const otp = generateOtp()
   assignChallenge(createOtpChallenge(otp))
+  if (purpose === 'login-2fa') user.$where = { ...user.$where, password: user.password ?? null }
   await user.save()
   await sendOtpEmail({ to: user.email, code: otp, purpose })
 }
@@ -318,6 +324,9 @@ router.post('/register', validateRegister, handleValidationErrors, async (req, r
     handleRouteError(res, error)
   }
 })
+
+router.post('/forgot-password', otpLimiter, otpAccountLimiter, validateEmailOnly, handleValidationErrors, requestPasswordReset)
+router.post('/reset-password', otpLimiter, validatePasswordReset, handleValidationErrors, confirmPasswordReset)
 
 // LOGIN
 router.post('/login', validateLogin, handleValidationErrors, async (req, res) => {
@@ -1004,7 +1013,10 @@ router.put('/profile', protect, authLimiter, validateUpdateProfile, handleValida
       if (!user.password || !(await user.matchPassword(req.body.currentPassword))) {
         return res.status(403).json({ message: 'Current password is incorrect.' })
       }
+      user.$where = { ...user.$where, password: user.password }
       user.password = req.body.password
+      user.set('passwordReset', undefined)
+      user.markModified('passwordReset')
       user.authSessions = []
       user.twoFactor.login = {}
       user.twoFactor.disable = {}

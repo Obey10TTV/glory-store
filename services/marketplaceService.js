@@ -238,6 +238,11 @@ const readPromotionPrice = (marketCode, key, fallback) => readInteger(
   { min: 100, max: 1000000000 }
 )
 
+const getPromotionTier = (placement, planCode) => {
+  if (placement === 'homepage_hero' || placement === 'homepage_video') return 'premium'
+  return planCode === 'homepage_spotlight_30' ? 'basic' : 'regular'
+}
+
 const getPromotionPlans = (marketCode) => {
   const market = getMarketDefinition(marketCode)
   const prices = promotionPrices[market.code]
@@ -253,6 +258,7 @@ const getPromotionPlans = (marketCode) => {
     billingProvider: market.billingProvider,
     durationDays,
     recommended,
+    tier: getPromotionTier(placement, code),
     requiresCreative: placement !== 'homepage_featured'
   })
 
@@ -371,6 +377,7 @@ module.exports = {
   getMarketDefinition,
   getMarketplaceConfig,
   getPromotionPlans,
+  getPromotionTier,
   getPromotionPlan,
   getPublicMarkets,
   getSellerAcceptedPaymentMethods,
