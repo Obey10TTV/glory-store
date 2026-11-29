@@ -61,6 +61,9 @@ const promotionSchema = new mongoose.Schema({
   },
   paymentReference: { type: String, trim: true, default: '', select: false },
   paymentIntentId: { type: String, trim: true, default: '', select: false },
+  termsVersion: { type: String, select: false },
+  termsAcceptedAt: { type: Date, select: false },
+  paymentReservedAt: { type: Date, select: false },
   startsAt: Date,
   endsAt: Date,
   activatedAt: Date,
@@ -79,6 +82,9 @@ promotionSchema.index(
 
 promotionSchema.set('toJSON', {
   transform: (doc, ret) => {
+    delete ret.termsVersion
+    delete ret.termsAcceptedAt
+    delete ret.paymentReservedAt
     delete ret.paymentReference
     delete ret.paymentIntentId
     delete ret.failureReason

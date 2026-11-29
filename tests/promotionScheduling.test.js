@@ -28,3 +28,17 @@ test('homepage inventory is deliberately finite by placement type', () => {
   assert.equal(readPromotionCapacity('GB', 'homepage_featured'), 8)
   assert.equal(readPromotionCapacity('GB', 'homepage_video'), 1)
 })
+
+test('an approved draft expires by its payment reservation time', async t => {
+  const Promotion = require('../models/promotion')
+  const { releaseExpiredPromotionSlots } = require('../services/promotionService')
+  const update = t.mock.method(Promotion, 'updateMany', async () => ({}))
+  await releaseExpiredPromotionSlots(new Date('2026-11-30T12:00:00Z'))
+  const [filter] = update.mock.calls[1].arguments
+  const threshold = new Date('2026-11-30T11:25:00Z')
+  assert.equal(filter.status, 'pending_payment')
+  assert.deepEqual(filter.$or, [
+    { paymentReservedAt: { $lte: threshold } },
+    { paymentReservedAt: { $exists: false }, createdAt: { $lte: threshold } }
+  ])
+})

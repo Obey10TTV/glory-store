@@ -95,20 +95,27 @@ const getAvailablePromotionStartDates = async ({ marketCode, placement, duration
 
 const releaseExpiredPromotionSlots = async (now = new Date()) => {
   const pendingExpiry = new Date(now.getTime() - 35 * 60 * 1000)
+  const expiredReservation = {
+    status: 'pending_payment',
+    $or: [
+      { paymentReservedAt: { $lte: pendingExpiry } },
+      { paymentReservedAt: { $exists: false }, createdAt: { $lte: pendingExpiry } }
+    ]
+  }
   await Promise.all([
     Promotion.updateMany(
       { status: { $in: ['active', 'scheduled'] }, endsAt: { $lte: now } },
       { $set: { status: 'expired' }, $unset: { slotNumber: 1 } }
     ),
     Promotion.updateMany(
-      { status: 'pending_payment', createdAt: { $lte: pendingExpiry }, creativeReviewStatus: 'approved' },
+      { ...expiredReservation, creativeReviewStatus: 'approved' },
       {
         $set: { status: 'approved_for_payment', failureReason: 'The payment reservation expired. Choose another available date to continue.' },
         $unset: { slotNumber: 1 }
       }
     ),
     Promotion.updateMany(
-      { status: 'pending_payment', createdAt: { $lte: pendingExpiry }, creativeReviewStatus: { $ne: 'approved' } },
+      { ...expiredReservation, creativeReviewStatus: { $ne: 'approved' } },
       {
         $set: { status: 'failed', failureReason: 'The promotion payment reservation expired.' },
         $unset: { slotNumber: 1 }
@@ -139,9 +146,10 @@ const runPromotionMaintenance = async (now = new Date()) => {
   await activateScheduledPromotions(now)
 }
 
-const reserveCampaignSlot = async ({ promotionData, existingPromotionId, startDate }) => {
+const reserveCampaignSlot = async ({ promotionData, existingPromotionId, startDate, termsVersion, price }) => {
   const now = new Date()
   await runPromotionMaintenance(now)
+  const reservation = { paymentReservedAt: now, termsVersion, termsAcceptedAt: now }
   const marketCode = promotionData.marketCode || 'GB'
   const placement = promotionData.placement || 'homepage_featured'
   const capacity = readPromotionCapacity(marketCode, placement)
@@ -162,13 +170,19 @@ const reserveCampaignSlot = async ({ promotionData, existingPromotionId, startDa
       if (existingPromotionId) {
         const reserved = await Promotion.findOneAndUpdate(
           { _id: existingPromotionId, status: 'approved_for_payment', slotNumber: { $exists: false } },
-          { $set: { slotNumber, status: 'pending_payment', ...window, failureReason: '' } },
+          { $set: {
+            slotNumber, status: 'pending_payment', ...window, ...reservation, failureReason: '',
+            baseAmountPence: price.baseFeePence,
+            discountPence: price.discountPence,
+            amountPence: price.feePence,
+            sellerPlanCode: price.sellerPlanCode
+          }, $unset: { paymentReference: 1 } },
           { new: true, runValidators: true }
-        )
+        ).select('+paymentReservedAt')
         if (reserved) return reserved
         return null
       }
-      return await Promotion.create({ ...promotionData, ...window, slotNumber, status: 'pending_payment' })
+      return await Promotion.create({ ...promotionData, ...window, ...reservation, slotNumber, status: 'pending_payment' })
     } catch (error) {
       if (error?.code !== 11000) throw error
     }
@@ -178,7 +192,8 @@ const reserveCampaignSlot = async ({ promotionData, existingPromotionId, startDa
 
 const reserveHomepagePromotion = async (promotionData, schedule) => reserveCampaignSlot({
   promotionData,
-  startDate: schedule?.startDate
+  startDate: schedule?.startDate,
+  termsVersion: schedule?.termsVersion
 })
 
 const reserveApprovedPromotion = async (promotionId, schedule) => {
@@ -189,7 +204,13 @@ const reserveApprovedPromotion = async (promotionId, schedule) => {
     creativeReviewStatus: 'approved'
   })
   if (!promotion) return null
-  return reserveCampaignSlot({ promotionData: promotion.toObject(), existingPromotionId: promotion._id, startDate: schedule?.startDate })
+  return reserveCampaignSlot({
+    promotionData: promotion.toObject(),
+    existingPromotionId: promotion._id,
+    startDate: schedule.startDate,
+    termsVersion: schedule.termsVersion,
+    price: schedule.price
+  })
 }
 
 const ensurePromotionSchedulingIndexes = async () => {

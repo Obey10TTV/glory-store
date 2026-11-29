@@ -232,6 +232,13 @@ const applySellerActivationSession = async (session) => {
   return user
 }
 
+const refundPromotionPayment = (session, promotion) => stripe.refunds.create({
+  payment_intent: String(session.payment_intent),
+  metadata: { purpose: 'homepage_promotion_refund', promotionId: String(promotion._id) }
+}, {
+  idempotencyKey: `glory-promotion-refund-${session.payment_intent}`
+})
+
 const applyHomepagePromotionSession = async (session) => {
   if (session?.payment_status !== 'paid' || session.metadata?.purpose !== 'homepage_promotion') {
     return null
@@ -243,11 +250,11 @@ const applyHomepagePromotionSession = async (session) => {
     throw Object.assign(new Error('Promotion payment metadata is incomplete'), { statusCode: 400 })
   }
 
-  const promotion = await Promotion.findById(promotionId).select('+paymentReference +paymentIntentId')
+  const promotion = await Promotion.findById(promotionId).select('+paymentReference +paymentIntentId +paymentReservedAt')
   if (!promotion || String(promotion.seller) !== String(userId)) {
     throw Object.assign(new Error('Promotion not found'), { statusCode: 404 })
   }
-  if (['active', 'scheduled'].includes(promotion.status)) return promotion
+  if (promotion.paymentIntentId && promotion.paymentIntentId === session.payment_intent) return promotion
 
   if (
     session.currency !== String(promotion.currency).toLowerCase()
@@ -257,7 +264,16 @@ const applyHomepagePromotionSession = async (session) => {
     throw Object.assign(new Error('Promotion payment amount or plan does not match'), { statusCode: 400 })
   }
 
+  const reserved = (!promotion.paymentReference || promotion.paymentReference === session.id)
+    && (!promotion.paymentReservedAt || session.metadata?.reservation === String(promotion.paymentReservedAt.getTime()))
+    && promotion.status === 'pending_payment'
+  if (!reserved || (promotion.endsAt && promotion.endsAt <= new Date())) {
+    if (session.payment_intent) await refundPromotionPayment(session, promotion)
+    return promotion
+  }
+
   const listing = await Product.findById(promotion.listing)
+  promotion.$where = { status: 'pending_payment', paymentReservedAt: promotion.paymentReservedAt ?? null }
   if (
     !listing
     || String(listing.seller) !== String(promotion.seller)
@@ -265,18 +281,7 @@ const applyHomepagePromotionSession = async (session) => {
     || listing.planVisibilityStatus === 'paused'
     || Number(listing.countInStock) <= 0
   ) {
-    if (session.payment_intent) {
-      await stripe.refunds.create({
-        payment_intent: String(session.payment_intent),
-        reason: 'requested_by_customer',
-        metadata: {
-          purpose: 'homepage_promotion_eligibility_refund',
-          promotionId: promotion._id.toString()
-        }
-      }, {
-        idempotencyKey: `glory-promotion-ineligible-refund-${promotion._id}`
-      })
-    }
+    if (session.payment_intent) await refundPromotionPayment(session, promotion)
     promotion.status = 'cancelled'
     promotion.failureReason = 'The listing became ineligible after payment; the promotion payment was refunded.'
     promotion.slotNumber = undefined
@@ -728,11 +733,16 @@ router.get('/seller/activation/verify/:sessionId', protect, async (req, res) => 
 
 router.post('/seller/promotions/homepage', protect, verifiedSeller, validatePromotionCheckout, handleValidationErrors, async (req, res) => {
   let promotion
+  let checkoutCreated = false
   try {
-    if (!stripe) return res.status(503).json({ message: 'Promotion payments are not configured yet' })
-
     const marketCode = normalizeMarketCode(req.user.sellerProfile?.marketCode, 'GB')
     const marketplace = getMarketplaceConfig(marketCode)
+    if (!stripe || !marketplace.promotionBillingEnabled) {
+      return res.status(503).json({ message: 'Advertising checkout is currently unavailable.' })
+    }
+    if (req.body.termsVersion !== marketplace.promotionTermsVersion) {
+      return res.status(400).json({ message: 'Review and accept the current advertising terms before paying.' })
+    }
     if (marketplace.billingProvider !== 'stripe') {
       return res.status(409).json({ message: `Campaigns in ${marketplace.marketName} are billed through ${marketplace.billingProvider}.` })
     }
@@ -775,6 +785,9 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
       existing.slotNumber = undefined
       await existing.save()
     }
+    if (existing?.status === 'pending_payment' && !existing.paymentReference) {
+      return res.status(409).json({ message: 'Your checkout is being prepared. Try again shortly.' })
+    }
     if (existing?.status === 'pending_payment' && existing.paymentReference) {
       const pendingSession = await stripe.checkout.sessions.retrieve(existing.paymentReference)
       if (pendingSession.payment_status === 'paid') {
@@ -782,6 +795,10 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
         return res.json({ alreadyActive: activePromotion?.status === 'active', promotion: activePromotion })
       }
       if (pendingSession.status === 'open' && pendingSession.url) {
+        const date = existing.startsAt?.toISOString().slice(0, 10)
+        if (existing.planCode !== plan.code || date !== req.body.startDate) {
+          return res.status(409).json({ message: 'There is already an open checkout for a different package or date. Wait for it to expire before booking another.' })
+        }
         return res.json({ url: pendingSession.url, sessionId: pendingSession.id, promotion: existing })
       }
       existing.status = 'failed'
@@ -790,6 +807,7 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
       await existing.save()
     }
 
+    const schedule = { startDate: req.body.startDate, termsVersion: req.body.termsVersion, price: promotionPrice }
     if (plan.requiresCreative) {
       const draft = await Promotion.findOne({
         _id: req.body.promotionId,
@@ -803,7 +821,7 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
       if (!draft) {
         return res.status(409).json({ message: 'This video campaign must be approved before payment.' })
       }
-      promotion = await reserveApprovedPromotion(draft._id, { startDate: req.body.startDate })
+      promotion = await reserveApprovedPromotion(draft._id, schedule)
     } else {
       promotion = await reserveHomepagePromotion({
         seller: req.user._id,
@@ -822,7 +840,7 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
         creativeReviewStatus: 'not_required',
         paymentProvider: 'stripe',
         status: 'pending_payment'
-      }, { startDate: req.body.startDate })
+      }, schedule)
     }
     if (!promotion) {
       return res.status(409).json({ message: 'That campaign date is no longer available. Choose another date and try again.' })
@@ -830,6 +848,7 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
 
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
+      payment_method_types: ['card'],
       customer_email: req.user.email,
       line_items: [{
         price_data: {
@@ -837,7 +856,7 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
           unit_amount: promotion.amountPence,
           product_data: {
             name: `Glory ${plan.label}`,
-            description: `${plan.durationDays}-day Sponsored homepage placement for ${listing.name}`
+            description: `${plan.durationDays}-day homepage ad for ${listing.name}, starting ${req.body.startDate}`
           }
         },
         quantity: 1
@@ -845,6 +864,7 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
       metadata: {
         purpose: 'homepage_promotion',
         promotionId: promotion._id.toString(),
+        reservation: String(promotion.paymentReservedAt.getTime()),
         userId: req.user._id.toString(),
         planCode: plan.code,
         marketCode
@@ -861,11 +881,12 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
       ...sellerCheckoutTaxSettings(),
       success_url: `${getClientOrigin()}/seller?promotion=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${getClientOrigin()}/seller?promotion=cancelled`,
-      expires_at: Math.floor(Date.now() / 1000) + (30 * 60)
+      expires_at: Math.floor(Date.now() / 1000) + (31 * 60)
     }, {
-      idempotencyKey: `glory-homepage-promotion-${promotion._id}`
+      idempotencyKey: `glory-homepage-promotion-${promotion._id}-${promotion.paymentReservedAt.getTime()}`
     })
 
+    checkoutCreated = true
     promotion.paymentReference = session.id
     await promotion.save()
     await AuditLog.create({
@@ -875,10 +896,10 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
       entityId: promotion._id.toString(),
       summary: `Homepage promotion checkout started for listing ${listing._id}`,
       requestId: req.requestId || ''
-    })
+    }).catch(() => logger.error({ type: 'PROMOTION_CHECKOUT_AUDIT_FAILED', promotionId: promotion._id }))
     res.json({ url: session.url, sessionId: session.id })
   } catch (error) {
-    if (promotion && promotion.status === 'pending_payment') {
+    if (!checkoutCreated && promotion?.status === 'pending_payment') {
       promotion.status = promotion.creativeReviewStatus === 'approved' ? 'approved_for_payment' : 'failed'
       promotion.failureReason = 'The promotion payment session could not be created.'
       promotion.slotNumber = undefined

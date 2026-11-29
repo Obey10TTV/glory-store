@@ -74,6 +74,7 @@ const getMarketDefinition = (marketCode) => {
   return marketDefinitions[code]
 }
 
+const PROMOTION_TERMS_VERSION = '2026-11-29'
 const isBillingProviderEnabled = () => Boolean(process.env.STRIPE_SECRET_KEY)
 
 const getSellerAcceptedPaymentMethods = (marketCode) => {
@@ -109,6 +110,8 @@ const getMarketplaceConfig = (marketCode) => {
     currencyName: market.currencyName,
     billingProvider: market.billingProvider,
     billingEnabled: isBillingProviderEnabled(market.billingProvider),
+    promotionBillingEnabled: isBillingProviderEnabled() && Boolean(process.env.STRIPE_WEBHOOK_SECRET),
+    promotionTermsVersion: PROMOTION_TERMS_VERSION,
     sellerActivationRequired: process.env[`${activationPrefix}SELLER_ACTIVATION_REQUIRED`] === 'true',
     sellerActivationFeeMinor: activationFee,
     sellerActivationFeePence: activationFee,
