@@ -441,6 +441,11 @@ const validateProduct = [
     .isString()
     .isLength({ max: 300 })
     .withMessage('Product image source reference is invalid'),
+  body('imageProcessing.cutoutPublicId')
+    .optional()
+    .isString()
+    .isLength({ max: 300 })
+    .withMessage('Product cutout reference is invalid'),
   body('images')
     .isArray({ min: 1, max: 6 })
     .withMessage('Add at least 1 and up to 6 gallery images'),

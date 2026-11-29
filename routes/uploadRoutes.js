@@ -17,8 +17,10 @@ const {
 const {
   buildEagerTransformations,
   buildImageProcessingRecord,
-  isOwnedProductImage
+  deriveProductCutoutId,
+  prepareProductImageProcessing
 } = require('../utils/productImageProcessing')
+const { removePlainProductBackground } = require('../utils/plainProductBackground')
 
 // Configure Cloudinary
 cloudinary.config({
@@ -108,7 +110,9 @@ router.post('/', protect, runUpload(upload.single('image'), async (req, res) => 
 
     // The normalized image is the source for all marketplace delivery variants.
     const uploadResponse = await uploadBuffer(image, {
-      folder: isPrimaryProductImage ? productFolder : 'glory-store',
+      ...(isPrimaryProductImage
+        ? { public_id: `${productFolder}/${randomUUID()}`, overwrite: false }
+        : { folder: 'glory-store' }),
       resource_type: 'image',
       ...(isPrimaryProductImage ? {} : {
         transformation: [
@@ -119,28 +123,42 @@ router.post('/', protect, runUpload(upload.single('image'), async (req, res) => 
     })
 
     let imageProcessing
-    if (isPrimaryProductImage && isOwnedProductImage(uploadResponse.public_id, req.user._id.toString())) {
+    if (isPrimaryProductImage) {
+      const sourcePublicId = uploadResponse.public_id
+      let cutoutPublicId = ''
+      if (!alreadyTransparent) {
+        try {
+          const cutout = await removePlainProductBackground(image)
+          const publicId = deriveProductCutoutId(sourcePublicId)
+          if (cutout && publicId) {
+            const uploadedCutout = await uploadBuffer(cutout, { public_id: publicId, resource_type: 'image', overwrite: false })
+            if (uploadedCutout.public_id === publicId) cutoutPublicId = publicId
+          }
+        } catch {
+          // Fall through to the provider for backgrounds the local mask cannot prepare.
+        }
+      }
       try {
-        if (!alreadyTransparent) {
-          await cloudinary.uploader.explicit(uploadResponse.public_id, {
+        if (!alreadyTransparent && !cutoutPublicId) {
+          await cloudinary.uploader.explicit(sourcePublicId, {
             type: 'upload',
             resource_type: 'image',
-            eager: buildEagerTransformations(uploadResponse.public_id),
+            eager: buildEagerTransformations(sourcePublicId),
             eager_async: true
           })
         }
         imageProcessing = buildImageProcessingRecord(cloudinary, {
           originalImageUrl: uploadResponse.secure_url,
-          sourcePublicId: uploadResponse.public_id,
+          sourcePublicId,
+          cutoutPublicId,
           presentationBackground: req.body.presentationBackground,
           processingStatus: 'processing'
         })
       } catch {
         imageProcessing = buildImageProcessingRecord(cloudinary, {
           originalImageUrl: uploadResponse.secure_url,
-          sourcePublicId: uploadResponse.public_id,
+          sourcePublicId,
           presentationBackground: req.body.presentationBackground,
-          useProcessedImage: false,
           processingStatus: 'failed',
           processingError: 'Glory Optimised is unavailable right now. Your original image is saved and will be used.'
         })
@@ -160,24 +178,20 @@ router.post('/', protect, runUpload(upload.single('image'), async (req, res) => 
 
 router.post('/reprocess-product-image', protect, verifiedSeller, async (req, res) => {
   try {
-    const sourcePublicId = String(req.body.sourcePublicId || '').trim()
-    if (!isOwnedProductImage(sourcePublicId, req.user._id.toString())) {
+    const imageProcessing = prepareProductImageProcessing(cloudinary, req.body, {
+      originalImageUrl: String(req.body.originalImageUrl || ''),
+      userId: req.user._id.toString()
+    })
+    if (!imageProcessing.sourcePublicId) {
       return res.status(400).json({ message: 'This product image cannot be reprocessed.' })
     }
 
-    await cloudinary.uploader.explicit(sourcePublicId, {
+    const deliveryId = imageProcessing.cutoutPublicId || imageProcessing.sourcePublicId
+    await cloudinary.uploader.explicit(deliveryId, {
       type: 'upload',
       resource_type: 'image',
-      eager: buildEagerTransformations(sourcePublicId),
+      eager: buildEagerTransformations(deliveryId),
       eager_async: true
-    })
-
-    const imageProcessing = buildImageProcessingRecord(cloudinary, {
-      originalImageUrl: String(req.body.originalImageUrl || ''),
-      sourcePublicId,
-      presentationBackground: req.body.presentationBackground,
-      useProcessedImage: req.body.useProcessedImage !== false,
-      processingStatus: 'processing'
     })
 
     res.json({ message: 'Glory Optimised image is being prepared', imageProcessing })

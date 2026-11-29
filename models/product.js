@@ -40,6 +40,7 @@ const listingEvidenceSchema = new mongoose.Schema({
 const imageProcessingSchema = new mongoose.Schema({
   originalImageUrl: { type: String, trim: true, default: '' },
   sourcePublicId: { type: String, trim: true, default: '' },
+  cutoutPublicId: { type: String, trim: true, default: '' },
   processedImageUrl: { type: String, trim: true, default: '' },
   thumbnailImageUrl: { type: String, trim: true, default: '' },
   cardImageUrl: { type: String, trim: true, default: '' },

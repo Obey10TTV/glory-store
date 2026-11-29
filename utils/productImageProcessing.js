@@ -13,6 +13,11 @@ const isOwnedProductImage = (publicId, userId) => (
 )
 const isTransparentProductSource = (publicId) => /^glory-store\/products\/[^/]+\/cutouts\/[^/]+$/.test(publicId)
 
+const deriveProductCutoutId = (sourcePublicId) => {
+  const match = /^((?:glory-store\/products\/)[\w-]+)\/([\w-]+)$/.exec(sourcePublicId)
+  return match ? `${match[1]}/cutouts/${match[2]}` : ''
+}
+
 const matchesProductImageSource = (originalImageUrl, sourcePublicId, cloudName) => {
   try {
     const url = new URL(originalImageUrl)
@@ -63,22 +68,29 @@ const buildEagerTransformations = (publicId = '') => Object.values(IMAGE_PROFILE
 const buildImageProcessingRecord = (cloudinary, {
   originalImageUrl,
   sourcePublicId,
+  cutoutPublicId = '',
   presentationBackground = 'white',
   useProcessedImage = true,
   processingStatus = 'processing',
   processingError = ''
-}) => ({
-  originalImageUrl,
-  sourcePublicId,
-  ...buildProcessingUrls(cloudinary, sourcePublicId),
-  backgroundRemoved: isTransparentProductSource(sourcePublicId),
-  processingStatus: isTransparentProductSource(sourcePublicId) ? 'completed' : processingStatus,
-  processingError,
-  useProcessedImage,
-  presentationBackground: PRODUCT_IMAGE_BACKGROUNDS.includes(presentationBackground)
-    ? presentationBackground
-    : 'white'
-})
+}) => {
+  const pairedCutout = cutoutPublicId && cutoutPublicId === deriveProductCutoutId(sourcePublicId) ? cutoutPublicId : ''
+  const deliveryId = pairedCutout || sourcePublicId
+  const isCutout = isTransparentProductSource(deliveryId)
+  return {
+    originalImageUrl,
+    sourcePublicId,
+    cutoutPublicId: pairedCutout,
+    ...buildProcessingUrls(cloudinary, deliveryId),
+    backgroundRemoved: isCutout,
+    processingStatus: isCutout && processingStatus !== 'failed' ? 'completed' : processingStatus,
+    processingError,
+    useProcessedImage,
+    presentationBackground: PRODUCT_IMAGE_BACKGROUNDS.includes(presentationBackground)
+      ? presentationBackground
+      : 'white'
+  }
+}
 
 const prepareProductImageProcessing = (cloudinary, value, { originalImageUrl, userId, isAdmin = false }) => {
   const sourcePublicId = String(value?.sourcePublicId || '').trim()
@@ -107,6 +119,7 @@ const prepareProductImageProcessing = (cloudinary, value, { originalImageUrl, us
   return buildImageProcessingRecord(cloudinary, {
     originalImageUrl,
     sourcePublicId,
+    cutoutPublicId: String(value?.cutoutPublicId || ''),
     presentationBackground,
     useProcessedImage,
     processingStatus: value?.processingStatus === 'failed' ? 'failed' : 'processing',
@@ -142,6 +155,7 @@ module.exports = {
   PRODUCT_IMAGE_BACKGROUNDS,
   buildEagerTransformations,
   buildImageProcessingRecord,
+  deriveProductCutoutId,
   isOwnedProductImage,
   prepareProductImageProcessing,
   isStockProductImage,
