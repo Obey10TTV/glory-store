@@ -57,7 +57,7 @@ router.get('/homepage', async (req, res) => {
       .populate({
         path: 'listing',
         match: { approvalStatus: 'approved', category: { $in: BEAUTY_CATEGORIES }, planVisibilityStatus: { $ne: 'paused' }, countInStock: { $gt: 0 } },
-        select: 'name price compareAtPrice currency marketCode category image imageProcessing images brand rating numReviews countInStock seller approvalStatus',
+        select: 'name price compareAtPrice currency marketCode category image imageProcessing images brand rating numReviews countInStock variants._id variants.countInStock seller approvalStatus',
         populate: {
           path: 'seller',
           select: 'name sellerProfile.storeName sellerProfile.verificationStatus'

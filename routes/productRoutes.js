@@ -30,9 +30,7 @@ const publicSellerFields = [
   'sellerProfile.brandName',
   'sellerProfile.marketCode',
   'sellerProfile.verificationStatus',
-  'sellerProfile.returnPolicy',
-  'sellerProfile.returnPolicyDetail',
-  'sellerProfile.responseTimeCommitment'
+  'sellerProfile.returnPolicy'
 ].join(' ')
 
 const escapeSearchTerm = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

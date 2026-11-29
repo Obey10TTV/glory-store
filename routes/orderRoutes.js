@@ -74,7 +74,7 @@ const handleError = (res, error) => {
 const requireDirectCheckout = (req, res, next) => {
   if (!getMarketplaceConfig().directCheckoutEnabled) {
     return res.status(410).json({
-      message: 'Glory does not process buyer-to-seller payments. Contact the seller through Glory to arrange a safe transaction.'
+      message: 'Online payments are currently unavailable on Glory.'
     })
   }
   next()

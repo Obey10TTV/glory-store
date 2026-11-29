@@ -60,7 +60,7 @@ const canAccessOrder = (order, req) => {
 const directCheckoutUnavailable = (res) => {
   if (getMarketplaceConfig().directCheckoutEnabled) return false
   res.status(410).json({
-    message: 'Glory does not process buyer-to-seller payments. Use the secure conversation flow to contact the seller.'
+    message: 'Online payments are currently unavailable on Glory.'
   })
   return true
 }

@@ -19,6 +19,17 @@ const response = () => ({
 const handler = (router, path) => router.stack.find(layer => layer.route?.path === path).route.stack.at(-1).handle
 const id = () => new Types.ObjectId()
 
+test('buyers and sellers cannot start or send marketplace messages', async () => {
+  for (const path of ['/', '/:id/messages']) {
+    const postRoute = conversationRoutes.stack.find(layer => layer.route?.path === path && layer.route.methods.post)
+    assert.ok(postRoute)
+    const res = response()
+    await postRoute.route.stack.at(-1).handle({}, res)
+    assert.equal(res.statusCode, 410)
+    assert.match(res.body.message, /Contact Glory support/)
+  }
+})
+
 test('a seller payment report preserves evidence and identifies the buyer', async (t) => {
   const buyer = id()
   const seller = id()
