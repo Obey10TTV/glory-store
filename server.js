@@ -166,7 +166,10 @@ app.use([
   next()
 })
 
-// Every state-changing API request must carry the matching CSRF token.
+// Public counters are credential-free and have a separate browser origin check.
+app.use('/api/analytics', analyticsRoutes)
+
+// Account and marketplace mutations must carry the matching CSRF token.
 app.use('/api', csrfProtection)
 
 // ── DATABASE ──
@@ -222,7 +225,6 @@ app.use('/api/reports', reportRoutes)
 app.use('/api/promotions', promotionRoutes)
 app.use('/api/marketplace', marketplaceRoutes)
 app.use('/api/skin-guide', skinGuideRoutes)
-app.use('/api/analytics', analyticsRoutes)
 
 app.get('/api/health', (req, res) => {
   const databaseConnected = mongoose.connection.readyState === 1
