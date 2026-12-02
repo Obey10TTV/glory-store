@@ -1,4 +1,5 @@
 const express = require('express')
+const PageView = require('../models/pageView')
 const mongoose = require('mongoose')
 const router = express.Router()
 const User = require('../models/user')
@@ -247,6 +248,14 @@ router.get('/stats', protect, admin, async (req, res) => {
     const sellerActivationRevenuePence = activationMoney[0]?.sellerActivationRevenuePence || 0
     const grossMerchandiseValuePence = paidOrders.grossMerchandiseValuePence || 0
     const platformCommissionPence = paidOrders.platformCommissionPence || 0
+    const firstDay = new Date()
+    firstDay.setUTCHours(0, 0, 0, 0)
+    firstDay.setUTCDate(firstDay.getUTCDate() - 29)
+    const analytics = await PageView.aggregate([
+      { $match: { day: { $gte: firstDay } } },
+      { $group: { _id: '$page', count: { $sum: '$count' } } },
+      { $sort: { count: -1 } }
+    ]).catch(() => null)
 
     res.json({
       totalUsers,
@@ -257,6 +266,7 @@ router.get('/stats', protect, admin, async (req, res) => {
       pendingSellers,
       verifiedSellers,
       totalOrders,
+      pageViews30Days: analytics?.reduce((sum, page) => sum + page.count, 0) ?? null,
       cancellationRequests,
       activeDisputes,
       lowStockProducts,

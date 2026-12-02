@@ -22,6 +22,7 @@ const reportRoutes = require('./routes/reportRoutes')
 const promotionRoutes = require('./routes/promotionRoutes')
 const marketplaceRoutes = require('./routes/marketplaceRoutes')
 const skinGuideRoutes = require('./routes/skinGuideRoutes')
+const analyticsRoutes = require('./routes/analyticsRoutes')
 
 const {
   generalLimiter,
@@ -221,6 +222,7 @@ app.use('/api/reports', reportRoutes)
 app.use('/api/promotions', promotionRoutes)
 app.use('/api/marketplace', marketplaceRoutes)
 app.use('/api/skin-guide', skinGuideRoutes)
+app.use('/api/analytics', analyticsRoutes)
 
 app.get('/api/health', (req, res) => {
   const databaseConnected = mongoose.connection.readyState === 1
