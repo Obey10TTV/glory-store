@@ -35,10 +35,21 @@ const publicSellerFields = [
 
 const escapeSearchTerm = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const catalogueSearchFields = ['name', 'brand', 'category', 'productType', 'description']
+const searchCategoryAliases = new Map([
+  ['perfume', 'Fragrance'],
+  ['perfumes', 'Fragrance']
+])
 const matchSearchWords = (term, fields) => ({
-  $and: term.split(/\s+/).map(word => {
-    const match = new RegExp(escapeSearchTerm(word), 'i')
-    return { $or: fields.map(field => ({ [field]: match })) }
+  $and: term.replace(/\b(skin|hair)[\s-]+care\b/gi, '$1care').split(/\s+/).map(word => {
+    const normalized = word.toLowerCase()
+    const pattern = /^(skin|hair)care$/.test(normalized)
+      ? normalized.replace('care', '[\\s-]*care')
+      : escapeSearchTerm(word)
+    const match = new RegExp(pattern, 'i')
+    const alternatives = fields.map(field => ({ [field]: match }))
+    const category = searchCategoryAliases.get(normalized)
+    if (category) alternatives.push({ category })
+    return { $or: alternatives }
   })
 })
 

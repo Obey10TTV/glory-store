@@ -44,3 +44,22 @@ test('global suggestions allow only active markets and match all search words', 
   assert.equal(related.$and[0].$or[1].brand.test('Mielle'), true)
   assert.equal(related.$and[1].$or[0].name.test('Rosemary Mint Hair Growth Oil'), true)
 })
+
+test('suggestions match familiar spellings of catalogue categories', async (t) => {
+  const load = t.mock.method(Product, 'find', () => ({
+    select() { return this },
+    sort() { return this },
+    limit() { return this },
+    maxTimeMS() { return this },
+    lean: async () => []
+  }))
+  const route = router.stack.find(layer => layer.route?.path === '/suggestions')
+  const suggest = route.route.stack[0].handle
+  await suggest({ query: { q: 'perfume', market: 'CA' } }, { json() {} })
+  await suggest({ query: { q: 'skin care', market: 'CA' } }, { json() {} })
+  const perfume = load.mock.calls[1].arguments[0].$and[0].$or
+  const skincare = load.mock.calls[3].arguments[0].$and[0].$or
+  assert.deepEqual(perfume.at(-1), { category: 'Fragrance' })
+  assert.equal(skincare[2].category.test('Skincare'), true)
+  assert.equal(skincare[0].name.test('Skin Care Set'), true)
+})
