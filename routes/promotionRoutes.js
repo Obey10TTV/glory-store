@@ -129,23 +129,25 @@ router.get('/storefront/:sellerId', async (req, res) => {
     const now = new Date()
     const [firstProduct, total, products, campaigns] = await Promise.all([
       Product.findOne(filter).select('brand seller')
-        .populate('seller', 'sellerProfile.storeName sellerProfile.brandName sellerProfile.storefrontTheme').lean(),
+        .populate('seller', 'sellerProfile.storeName sellerProfile.brandName sellerProfile.storefrontTheme sellerProfile.storefrontPublished').lean(),
       Product.countDocuments(filter),
       Product.find(filter).select(storefrontProductFields).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit),
       Promotion.find({
         seller: sellerId, marketCode, status: 'active',
-        placement: { $in: ['homepage_hero', 'homepage_video'] },
-        creativeReviewStatus: 'approved',
-        creativeMediaUrl: { $ne: '' },
+        $or: [
+          { placement: 'homepage_featured' },
+          { placement: { $in: ['homepage_hero', 'homepage_video'] }, creativeReviewStatus: 'approved', creativeMediaUrl: { $ne: '' } }
+        ],
         startsAt: { $lte: now }, endsAt: { $gt: now }
-      }).sort({ placement: 1, startsAt: -1 }).limit(8)
+      }).sort({ creativeReviewStatus: 1, placement: 1, startsAt: -1 }).limit(8)
         .populate({ path: 'listing', match: { ...filter, countInStock: { $gt: 0 } }, select: '_id' })
         .lean()
     ])
     if (!firstProduct?.seller) return res.status(404).json(missing)
 
-    const campaign = campaigns.find(item => item.listing && item.creativeMediaUrl)
     const profile = firstProduct.seller.sellerProfile
+    if (!profile?.storefrontPublished && !campaigns.some(item => item.listing)) return res.status(404).json(missing)
+    const campaign = campaigns.find(item => item.listing && item.creativeMediaUrl)
     return res.json({
       store: {
         name: profile?.storeName || profile?.brandName || firstProduct.brand,

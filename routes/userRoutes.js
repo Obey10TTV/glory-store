@@ -904,6 +904,7 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
       'brandName',
       'storeName',
       'storefrontTheme',
+      'storefrontPublished',
       'bio',
       'businessEmail',
       'phone',
@@ -953,6 +954,10 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
         user.sellerProfile[field] = req.body[field]
       }
     })
+
+    if (user.sellerProfile.storefrontPublished && String(user.sellerProfile.storeName || '').trim().length < 2) {
+      return res.status(400).json({ message: 'Add a public store name before publishing your storefront.' })
+    }
     const marketplace = getMarketplaceConfig(requestedMarketCode)
     user.sellerProfile.marketCode = requestedMarketCode
     user.sellerProfile.country = marketplace.marketName

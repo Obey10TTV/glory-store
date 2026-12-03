@@ -27,6 +27,7 @@ cloudinary.config({
 const publicSellerFields = [
   'name',
   'sellerProfile.storeName',
+  'sellerProfile.storefrontPublished',
   'sellerProfile.brandName',
   'sellerProfile.marketCode',
   'sellerProfile.verificationStatus',

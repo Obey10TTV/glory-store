@@ -30,9 +30,10 @@ test('storefront scopes products and premium creative to the seller and market',
     assert.equal(filter.approvalStatus, 'approved')
     assert.deepEqual(filter.planVisibilityStatus, { $ne: 'paused' })
   }
+  let storefrontPublished = false
   t.mock.method(Product, 'findOne', filter => {
     checkFilter(filter)
-    return chain({ brand: 'Glory Beauty', seller: { sellerProfile: { storeName: 'Glory Boutique', phone: 'private' } } })
+    return chain({ brand: 'Glory Beauty', seller: { sellerProfile: { storeName: 'Glory Boutique', storefrontPublished, phone: 'private' } } })
   })
   t.mock.method(Product, 'countDocuments', async filter => { checkFilter(filter); return 1 })
   t.mock.method(Product, 'find', filter => {
@@ -47,7 +48,7 @@ test('storefront scopes products and premium creative to the seller and market',
     assert.equal(filter.seller, seller)
     assert.equal(filter.marketCode, 'CA')
     assert.equal(filter.status, 'active')
-    assert.equal(filter.creativeReviewStatus, 'approved')
+    assert.equal(filter.$or[1].creativeReviewStatus, 'approved')
     assert.ok(filter.startsAt.$lte instanceof Date)
     assert.ok(filter.endsAt.$gt instanceof Date)
     const result = chain(campaigns)
@@ -56,9 +57,9 @@ test('storefront scopes products and premium creative to the seller and market',
   })
   const handler = router.stack.find(layer => layer.route?.path === '/storefront/:sellerId').route.stack[0].handle
   const respond = async () => {
-    const res = { setHeader() {}, json(payload) { this.payload = payload; return this } }
+    const res = { setHeader() {}, status(code) { this.statusCode = code; return this }, json(payload) { this.payload = payload; return this } }
     await handler({ params: { sellerId: seller }, query: { market: 'CA' } }, res)
-    return res.payload
+    return { status: res.statusCode || 200, ...res.payload }
   }
   const premium = await respond()
   assert.deepEqual(premium.store, {
@@ -67,6 +68,11 @@ test('storefront scopes products and premium creative to the seller and market',
   })
   assert.deepEqual(premium.items, [ad])
   campaigns = [{ ...validCampaign, listing: null }]
+  assert.equal((await respond()).status, 404)
+  campaigns = [{ listing: ad, placement: 'homepage_featured' }]
+  assert.equal((await respond()).status, 200)
+  campaigns = []
+  storefrontPublished = true
   const regular = await respond()
   assert.deepEqual(regular.store, { name: 'Glory Boutique', marketCode: 'CA' })
 })

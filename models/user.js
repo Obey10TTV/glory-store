@@ -179,6 +179,7 @@ const userSchema = new mongoose.Schema({
       maxlength: 80,
       default: ''
     },
+    storefrontPublished: { type: Boolean, default: false },
     storefrontTheme: { type: String, enum: ['rose', 'ivory', 'plum'], default: 'rose' },
     bio: {
       type: String,
