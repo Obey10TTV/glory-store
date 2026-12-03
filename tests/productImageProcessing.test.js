@@ -1,5 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const { validationResult } = require('express-validator')
+const { validateProduct } = require('../middleware/security')
 const {
   buildImageProcessingRecord,
   buildEagerTransformations,
@@ -8,6 +10,21 @@ const {
   withoutStockProductImages
 } = require('../utils/productImageProcessing')
 
+test('listing validation requires three different product photos including the main photo', async () => {
+  const photo = angle => `https://res.cloudinary.com/glory/image/upload/${angle}.webp`
+  const checkPhotos = async images => {
+    const req = { body: { image: photo('front'), images } }
+    for (const validate of validateProduct) await validate.run(req)
+    return validationResult(req).array().filter(error => error.path === 'images')
+  }
+
+  assert.equal((await checkPhotos([photo('back')])).length, 1)
+  assert.equal((await checkPhotos([photo('back'), photo('back')])).length, 1)
+  assert.equal((await checkPhotos([photo('front') + '#main', photo('side')])).length, 1)
+  assert.deepEqual(await checkPhotos([photo('back'), photo('side')]), [])
+  assert.deepEqual(await checkPhotos([photo('back'), photo('side'), photo('label')]), [])
+  assert.equal((await checkPhotos(Array.from({ length: 7 }, (_, index) => photo(index)))).length, 1)
+})
 const cloudinary = {
   url: (publicId, options) => `https://images.example.test/${encodeURIComponent(publicId)}?width=${options.transformation.at(-1).width}`
 }

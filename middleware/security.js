@@ -446,8 +446,16 @@ const validateProduct = [
     .isLength({ max: 300 })
     .withMessage('Product cutout reference is invalid'),
   body('images')
-    .isArray({ min: 1, max: 6 })
-    .withMessage('Add at least 1 and up to 6 gallery images'),
+    .isArray({ min: 2, max: 6 })
+    .withMessage('Add at least two gallery photos and no more than six, alongside your main photo.')
+    .bail()
+    .custom((photos, { req }) => {
+      const urls = [req.body.image, ...photos]
+        .filter(url => typeof url === 'string' && url.trim())
+        .map(url => url.trim().split('#', 1)[0])
+      return new Set(urls).size >= 3
+    })
+    .withMessage('Upload at least three different photos of the same product, including the main photo.'),
   body('images.*')
     .optional()
     .isURL({ protocols: ['http', 'https'], require_protocol: true })
