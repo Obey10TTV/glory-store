@@ -104,17 +104,17 @@ router.post('/', protect, verifiedSeller, runUpload(upload.single('image'), asyn
     }
     const image = await normalizeImage(req.file)
 
-    const isPrimaryProductImage = req.body.purpose === 'product_primary'
-    const alreadyTransparent = isPrimaryProductImage && await hasTransparentBackground(image)
+    const isProductImage = ['product_primary', 'product_gallery'].includes(req.body.purpose)
+    const alreadyTransparent = isProductImage && await hasTransparentBackground(image)
     const productFolder = `glory-store/products/${req.user._id}${alreadyTransparent ? '/cutouts' : ''}`
 
     // The normalized image is the source for all marketplace delivery variants.
     const uploadResponse = await uploadBuffer(image, {
-      ...(isPrimaryProductImage
+      ...(isProductImage
         ? { public_id: `${productFolder}/${randomUUID()}`, overwrite: false }
         : { folder: 'glory-store' }),
       resource_type: 'image',
-      ...(isPrimaryProductImage ? {} : {
+      ...(isProductImage ? {} : {
         transformation: [
           { width: 800, height: 800, crop: 'limit' },
           { quality: 'auto' }
@@ -123,7 +123,7 @@ router.post('/', protect, verifiedSeller, runUpload(upload.single('image'), asyn
     })
 
     let imageProcessing
-    if (isPrimaryProductImage) {
+    if (isProductImage) {
       const sourcePublicId = uploadResponse.public_id
       let cutoutPublicId = ''
       if (!alreadyTransparent) {

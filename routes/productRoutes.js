@@ -15,7 +15,7 @@ const {
   normalizePaymentMethods
 } = require('../services/marketplaceService')
 const { enforceSellerPlanVisibility } = require('../services/sellerPlanEnforcementService')
-const { prepareProductImageProcessing, withoutStockProductImages } = require('../utils/productImageProcessing')
+const { prepareProductImageProcessing, prepareGalleryImageProcessing, withoutStockProductImages } = require('../utils/productImageProcessing')
 const cloudinary = require('cloudinary').v2
 
 cloudinary.config({
@@ -173,7 +173,7 @@ router.get('/suggestions', async (req, res) => {
     const escaped = escapeSearchTerm(term)
     const prefix = new RegExp(`^${escaped}`, 'i')
     const load = (filter, limit) => Product.find({ ...base, ...filter })
-      .select('name brand category image images imageProcessing marketCode price currency catalogueReferenceId')
+      .select('name brand category image images imageProcessing galleryImageProcessing marketCode price currency catalogueReferenceId')
       .sort({ name: 1, _id: 1 })
       .limit(limit)
       .maxTimeMS(2000)
@@ -229,7 +229,7 @@ router.post('/', protect, verifiedSeller, validateProduct, handleValidationError
     const {
       name, price, compareAtPrice, sku, size, productType, countryOfOrigin,
       barcode, description, ingredients, howToUse, keyBenefits, category,
-      image, imageProcessing, images, variants, brand, countInStock, lowStockThreshold, listingEvidence,
+      image, imageProcessing, images, galleryImageProcessing, variants, brand, countInStock, lowStockThreshold, listingEvidence,
       acceptedPaymentMethods
     } = req.body
     const listingBrand = getSellerListingBrand(req, brand)
@@ -268,6 +268,10 @@ router.post('/', protect, verifiedSeller, validateProduct, handleValidationError
       image, images, variants, brand: listingBrand, countInStock, lowStockThreshold,
       imageProcessing: prepareProductImageProcessing(cloudinary, imageProcessing, {
         originalImageUrl: image,
+        userId: req.user._id.toString(),
+        isAdmin: hasAdminAccess(req)
+      }),
+      galleryImageProcessing: prepareGalleryImageProcessing(cloudinary, images, galleryImageProcessing, {
         userId: req.user._id.toString(),
         isAdmin: hasAdminAccess(req)
       }),
@@ -317,6 +321,13 @@ router.put('/:id', protect, verifiedSeller, validateProduct, handleValidationErr
         isAdmin: hasAdminAccess(req)
       })
     }
+    product.galleryImageProcessing = prepareGalleryImageProcessing(cloudinary, product.images, [
+      ...(product.galleryImageProcessing || []),
+      ...(req.body.galleryImageProcessing || [])
+    ], {
+      userId: req.user._id.toString(),
+      isAdmin: hasAdminAccess(req)
+    })
     product.productType = canonicalizeProductType(product.category, product.productType)
     if (!product.productType) {
       return res.status(400).json({ message: 'Choose a product type that belongs to the selected category.' })

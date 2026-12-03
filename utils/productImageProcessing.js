@@ -137,6 +137,24 @@ const isStockProductImage = (url) => {
   }
 }
 
+const prepareGalleryImageProcessing = (cloudinary, images, records, owner) => {
+  const byOriginal = new Map((records || [])
+    .filter(record => record?.originalImageUrl && record.sourcePublicId)
+    .map(record => [record.originalImageUrl, record]))
+
+  return [...new Set(images || [])].flatMap(originalImageUrl => {
+    const record = byOriginal.get(originalImageUrl)
+    if (!record) return []
+    const prepared = prepareProductImageProcessing(cloudinary, {
+      sourcePublicId: record.sourcePublicId,
+      cutoutPublicId: record.cutoutPublicId,
+      processingStatus: record.processingStatus,
+      processingError: record.processingError,
+    }, { ...owner, originalImageUrl })
+    return prepared.sourcePublicId ? [prepared] : []
+  })
+}
+
 const withoutStockProductImages = (product) => {
   const fields = product.toJSON ? product.toJSON() : product
   const publicFields = { ...fields }
@@ -145,6 +163,10 @@ const withoutStockProductImages = (product) => {
   if (stockPrimary) publicFields.image = ''
   if (stockPrimary || stockSource) delete publicFields.imageProcessing
   if (fields.images) publicFields.images = fields.images.filter(url => !isStockProductImage(url))
+  if (fields.galleryImageProcessing) {
+    publicFields.galleryImageProcessing = fields.galleryImageProcessing.filter(record =>
+      publicFields.images?.includes(record.originalImageUrl))
+  }
   if (fields.variants) publicFields.variants = fields.variants.map(variant => (
     isStockProductImage(variant.image) ? { ...variant, image: '' } : variant
   ))
@@ -158,6 +180,7 @@ module.exports = {
   deriveProductCutoutId,
   isOwnedProductImage,
   prepareProductImageProcessing,
+  prepareGalleryImageProcessing,
   isStockProductImage,
   withoutStockProductImages
 }

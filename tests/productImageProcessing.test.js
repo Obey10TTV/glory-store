@@ -7,6 +7,7 @@ const {
   buildEagerTransformations,
   isOwnedProductImage,
   prepareProductImageProcessing,
+  prepareGalleryImageProcessing,
   withoutStockProductImages
 } = require('../utils/productImageProcessing')
 
@@ -102,7 +103,7 @@ test('an uploaded transparent cutout only needs resizing and transparent padding
   assert.equal(buildEagerTransformations(sourcePublicId)[0].transformation[0].effect, 'trim')
 })
 
-test('seller upload produces a real transparent cutout and retains the original', async (t) => {
+test('main and gallery uploads produce real transparent cutouts and retain the originals', async (t) => {
   const { Writable } = require('node:stream')
   const express = require('express')
   const sharp = require('sharp')
@@ -140,35 +141,45 @@ test('seller upload produces a real transparent cutout and retains the original'
   t.after(() => server.close())
   const product = Buffer.from('<svg width="200" height="200"><rect width="200" height="200" fill="#fff"/><rect x="68" y="46" width="63" height="121" rx="8" fill="#731a39"/></svg>')
   const photo = await sharp(product).png().toBuffer()
-  const form = new FormData()
-  form.append('image', new Blob([photo], { type: 'image/png' }), 'product.png')
-  form.append('purpose', 'product_primary')
-  const response = await fetch('http://127.0.0.1:' + server.address().port, { method: 'POST', body: form })
-  assert.equal(response.status, 200)
-  const { imageProcessing, url } = await response.json()
-  assert.equal(uploads.length, 2)
-  assert.equal(cloud.uploader.explicit.mock.callCount(), 0)
-  assert.equal(imageProcessing.sourcePublicId, uploads[0].publicId)
-  assert.equal(imageProcessing.cutoutPublicId, uploads[1].publicId)
-  assert.equal(imageProcessing.originalImageUrl, url)
-  assert.equal(imageProcessing.processingStatus, 'completed')
-  assert.equal(imageProcessing.backgroundRemoved, true)
+  for (const purpose of ['product_primary', 'product_gallery']) {
+    uploads.length = 0
+    const form = new FormData()
+    form.append('image', new Blob([photo], { type: 'image/png' }), 'product.png')
+    form.append('purpose', purpose)
+    const response = await fetch('http://127.0.0.1:' + server.address().port, { method: 'POST', body: form })
+    assert.equal(response.status, 200)
+    const { imageProcessing, url } = await response.json()
+    assert.equal(uploads.length, 2)
+    assert.equal(cloud.uploader.explicit.mock.callCount(), 0)
+    assert.equal(imageProcessing.sourcePublicId, uploads[0].publicId)
+    assert.equal(imageProcessing.cutoutPublicId, uploads[1].publicId)
+    assert.equal(imageProcessing.originalImageUrl, url)
+    assert.equal(imageProcessing.processingStatus, 'completed')
+    assert.equal(imageProcessing.backgroundRemoved, true)
 
-  const pixels = await sharp(uploads[1].data).raw().toBuffer()
-  assert.equal((await sharp(uploads[0].data).metadata()).hasAlpha, false)
-  assert.equal(pixels[3], 0)
-  const centre = (100 * 200 + 100) * 4
-  assert.equal(pixels[centre + 3], 255)
-  assert.ok(pixels[centre] > pixels[centre + 1])
+    const pixels = await sharp(uploads[1].data).raw().toBuffer()
+    assert.equal((await sharp(uploads[0].data).metadata()).hasAlpha, false)
+    assert.equal(pixels[3], 0)
+    const centre = (100 * 200 + 100) * 4
+    assert.equal(pixels[centre + 3], 255)
+    assert.ok(pixels[centre] > pixels[centre + 1])
 
-  const persisted = prepareProductImageProcessing(cloudinary, imageProcessing, {
-    originalImageUrl: url, userId: 'seller-1'
-  })
-  assert.equal(persisted.cutoutPublicId, uploads[1].publicId)
-  const mismatched = prepareProductImageProcessing(cloudinary, { ...imageProcessing, cutoutPublicId: 'glory-store/products/seller-2/cutouts/photo' }, {
-    originalImageUrl: url, userId: 'seller-1'
-  })
-  assert.equal(mismatched.cutoutPublicId, '')
+    const persisted = prepareProductImageProcessing(cloudinary, imageProcessing, {
+      originalImageUrl: url, userId: 'seller-1'
+    })
+    assert.equal(persisted.cutoutPublicId, uploads[1].publicId)
+    const mismatched = prepareProductImageProcessing(cloudinary, { ...imageProcessing, cutoutPublicId: 'glory-store/products/seller-2/cutouts/photo' }, {
+      originalImageUrl: url, userId: 'seller-1'
+    })
+    assert.equal(mismatched.cutoutPublicId, '')
+    if (purpose === 'product_gallery') {
+      const gallery = prepareGalleryImageProcessing(cloudinary, [url], [imageProcessing], { userId: 'seller-1' })
+      assert.equal(gallery[0].cutoutPublicId, uploads[1].publicId)
+      assert.equal(gallery[0].originalImageUrl, url)
+      assert.deepEqual(prepareGalleryImageProcessing(cloudinary, [url], [imageProcessing], { userId: 'seller-2' }), [])
+      assert.deepEqual(prepareGalleryImageProcessing(cloudinary, [], [imageProcessing], { userId: 'seller-1' }), [])
+    }
+  }
 })
 
 test('masking a cluttered background is deferred to the provider', async () => {

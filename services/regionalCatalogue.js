@@ -37,6 +37,7 @@ const previewOperation = (source, { marketCode, currency, rate }) => {
           image: source.image,
           images: source.images || [],
           imageProcessing: source.imageProcessing,
+          galleryImageProcessing: source.galleryImageProcessing || [],
           variants: (source.variants || []).map(variant => ({
             name: variant.name,
             image: variant.image,

@@ -462,6 +462,10 @@ const validateProduct = [
     .withMessage('Every gallery image must be a valid URL')
     .custom(url => !isStockProductImage(url))
     .withMessage('Use photographs of the exact product in the gallery.'),
+  body('galleryImageProcessing')
+    .optional()
+    .isArray({ max: 6 })
+    .withMessage('Product gallery image processing is invalid.'),
   body('variants')
     .optional()
     .isArray({ max: 30 })

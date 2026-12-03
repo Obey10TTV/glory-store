@@ -99,6 +99,7 @@ const productSchema = new mongoose.Schema({
   image: { type: String, required: true },
   imageProcessing: { type: imageProcessingSchema, default: () => ({}) },
   images: { type: [String], default: [] },
+  galleryImageProcessing: { type: [imageProcessingSchema], default: [] },
   variants: { type: [variantSchema], default: [] },
   brand: { type: String, required: true },
   countInStock: { type: Number, required: true, default: 0 },

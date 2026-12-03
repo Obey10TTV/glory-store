@@ -42,7 +42,7 @@ router.get('/plans', (req, res) => {
   res.json({ marketCode, items: getPromotionPlans(marketCode).map(publicPlan) })
 })
 
-const storefrontProductFields = 'name brand price compareAtPrice currency marketCode category image imageProcessing images rating numReviews countInStock variants._id variants.countInStock'
+const storefrontProductFields = 'name brand price compareAtPrice currency marketCode category image imageProcessing images galleryImageProcessing rating numReviews countInStock variants._id variants.countInStock'
 
 const visibleListings = {
   approvalStatus: 'approved',
