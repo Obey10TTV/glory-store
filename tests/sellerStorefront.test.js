@@ -42,7 +42,8 @@ test('storefront scopes products and premium creative to the seller and market',
     result.limit = async () => [ad]
     return result
   })
-  const validCampaign = { listing: ad, placement: 'homepage_video', creativeMediaUrl: 'https://example.test/creative.mp4', creativeType: 'video', paymentReference: 'private' }
+  const endsAt = new Date('2030-01-10T00:00:00Z')
+  const validCampaign = { listing: ad, placement: 'homepage_video', creativeMediaUrl: 'https://example.test/creative.mp4', creativeType: 'video', endsAt, paymentReference: 'private' }
   let campaigns = [validCampaign]
   t.mock.method(Promotion, 'find', filter => {
     assert.equal(filter.seller, seller)
@@ -64,7 +65,7 @@ test('storefront scopes products and premium creative to the seller and market',
   const premium = await respond()
   assert.deepEqual(premium.store, {
     name: 'Glory Boutique', marketCode: 'CA',
-    promotion: { placement: 'homepage_video', mediaUrl: validCampaign.creativeMediaUrl, mediaType: 'video', featuredProductId: ad._id }
+    promotion: { placement: 'homepage_video', mediaUrl: validCampaign.creativeMediaUrl, mediaType: 'video', featuredProductId: ad._id, endsAt }
   })
   assert.deepEqual(premium.items, [ad])
   campaigns = [{ ...validCampaign, listing: null }]

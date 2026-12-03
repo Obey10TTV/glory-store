@@ -60,6 +60,7 @@ const publicCreative = promotion => ({
 
 router.get('/homepage', async (req, res) => {
   try {
+    res.setHeader('Cache-Control', 'no-store')
     await runPromotionMaintenance()
     const now = new Date()
     const marketCode = normalizeMarketCode(req.query.market, 'GB')
@@ -87,7 +88,7 @@ router.get('/homepage', async (req, res) => {
     const [featuredPromotions, videoPromotions, heroPromotions] = await Promise.all([
       findPublicPromotions('homepage_featured', readPromotionCapacity(marketCode, 'homepage_featured')),
       findPublicPromotions('homepage_video', 1),
-      findPublicPromotions('homepage_hero', 1)
+      findPublicPromotions('homepage_hero', readPromotionCapacity(marketCode, 'homepage_hero'))
     ])
     const promotions = [...featuredPromotions, ...videoPromotions, ...heroPromotions]
 
@@ -158,7 +159,8 @@ router.get('/storefront/:sellerId', async (req, res) => {
             placement: campaign.placement,
             mediaUrl: campaign.creativeMediaUrl,
             mediaType: campaign.creativeType,
-            featuredProductId: campaign.listing._id
+            featuredProductId: campaign.listing._id,
+            endsAt: campaign.endsAt
           }
         })
       },

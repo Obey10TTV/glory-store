@@ -9,15 +9,13 @@ const readPromotionCapacity = (marketCode = 'GB', placement = 'homepage_featured
       || process.env[`HOMEPAGE_${placementKey}_CAPACITY`],
     10
   )
-  const defaultCapacity = ['homepage_video', 'homepage_hero'].includes(placement) ? 1 : 8
+  const defaultCapacity = placement === 'homepage_hero' ? 3 : (placement === 'homepage_video' ? 1 : 8)
   const requestedCapacity = Number.isInteger(configured) && configured >= 1 && configured <= 32
     ? configured
     : defaultCapacity
 
-  // Creative campaigns have one slot per placement. Spotlights use the horizontal ad rail.
-  return ['homepage_video', 'homepage_hero'].includes(placement)
-    ? 1
-    : Math.min(requestedCapacity, 8)
+  if (placement === 'homepage_video') return 1
+  return Math.min(requestedCapacity, placement === 'homepage_hero' ? 4 : 8)
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000

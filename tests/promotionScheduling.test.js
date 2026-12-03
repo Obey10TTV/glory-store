@@ -26,6 +26,7 @@ test('campaign scheduling rejects past, malformed, and overlong bookings', () =>
 
 test('homepage inventory is deliberately finite by placement type', () => {
   assert.equal(readPromotionCapacity('GB', 'homepage_featured'), 8)
+  assert.equal(readPromotionCapacity('GB', 'homepage_hero'), 3)
   assert.equal(readPromotionCapacity('GB', 'homepage_video'), 1)
 })
 

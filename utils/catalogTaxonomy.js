@@ -22,6 +22,8 @@ const CATEGORY_PRODUCT_TYPES = Object.freeze({
     'Styling Product',
     'Heat Protectant',
     'Hair Colour',
+    'Wig',
+    'Hair Extensions',
     'Other Haircare'
   ],
   Makeup: [
@@ -60,6 +62,7 @@ const CATEGORY_PRODUCT_TYPES = Object.freeze({
     'Body Wash',
     'Body Lotion',
     'Body Butter',
+    'Body Cream',
     'Body Scrub',
     'Deodorant',
     'Hand Care',
