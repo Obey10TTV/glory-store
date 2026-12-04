@@ -6,7 +6,8 @@ const { protect, seller, verifiedSeller, hasAdminAccess } = require('../middlewa
 const { hasApprovedSellerProfile } = require('../utils/sellerVerification')
 const { canSellAfterActivation, getSellerActivationStatus } = require('../services/sellerActivation')
 const { hashToken } = require('../utils/authSession')
-const { getAppOrigin } = require('../utils/originPolicy')
+const { getAppOrigin, isAllowedOrigin } = require('../utils/originPolicy')
+const { recordAudit } = require('../utils/audit')
 const Order = require('../models/order')
 const User = require('../models/user')
 const Product = require('../models/product')
@@ -402,8 +403,7 @@ const identityUnavailable = (req, res, error) => {
     ? 'Stripe Identity could not open or refresh your check. Try again, or give Glory support the request reference.'
     : 'Photo ID verification is unavailable because Glory has not connected Stripe Identity yet.'
   if (error) {
-    logger.error({
-      type: 'SELLER_IDENTITY_UNAVAILABLE',
+    logger.error('SELLER_IDENTITY_UNAVAILABLE', {
       requestId: req.requestId,
       providerStatus: Number.isInteger(error.statusCode) ? error.statusCode : undefined,
       providerCode: /^[a-z_]{1,60}$/.test(error.code || '') ? error.code : undefined,
@@ -458,7 +458,8 @@ router.post('/seller/identity/session', protect, seller, async (req, res) => {
       }
     }
 
-    const returnUrl = new URL('/seller/onboarding', getAppOrigin())
+    const origin = req.get('origin')
+    const returnUrl = new URL('/seller/onboarding', isAllowedOrigin(origin) ? origin : getAppOrigin())
     returnUrl.searchParams.set('identity', 'return')
     if (typeof req.body.campaign === 'string' && /^[a-z0-9_]{1,60}$/.test(req.body.campaign)) {
       returnUrl.searchParams.set('campaign', req.body.campaign)
@@ -484,13 +485,11 @@ router.post('/seller/identity/session', protect, seller, async (req, res) => {
     identity.lastErrorCode = ''
     identity.lastErrorReason = ''
     await user.save()
-    await AuditLog.create({
-      actor: user._id,
+    await recordAudit(req, {
       action: 'seller_identity_started',
-      entityType: 'seller_identity',
+      entityType: 'seller',
       entityId: user._id.toString(),
-      summary: 'Hosted seller identity verification started',
-      requestId: req.requestId || ''
+      summary: 'Hosted seller identity verification started'
     })
     if (!session.url) return identityUnavailable(req, res, { code: 'missing_hosted_url' })
     res.json({ url: session.url, status: session.status })
