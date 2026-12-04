@@ -5,6 +5,8 @@ const Product = require('../models/product')
 const { verifiedSeller } = require('../middleware/auth')
 const { getMarketplaceConfig } = require('../services/marketplaceService')
 const { applySellerActivationSession } = require('../routes/stripeRoutes')
+const userRoutes = require('../routes/userRoutes')
+const AuditLog = require('../models/auditLog')
 
 const user = {
   _id: '605bcca50301b661a8a5d930',
@@ -26,6 +28,43 @@ test('activation defaults use each seller market currency', () => {
     const c = getMarketplaceConfig(market)
     return [c.currency, c.sellerActivationFeeMinor, c.sellerActivationRequired]
   }), [['GBP', 5000, true], ['USD', 6500, true], ['CAD', 9000, true]])
+})
+
+test('a verified buyer can enable selling on the same account without granting listing access', async t => {
+  const setup = userRoutes.stack.find(layer => layer.route?.path === '/seller/setup').route.stack.at(-1).handle
+  const buyer = { _id: user._id, email: 'buyer@example.test', isSeller: false, isEmailVerified: true }
+  const seller = new User({
+    ...buyer, isSeller: true, sellerProfile: { brandName: 'Example Beauty', marketCode: 'CA' },
+  })
+  const update = t.mock.method(User, 'findOneAndUpdate', async () => seller)
+  t.mock.method(AuditLog, 'create', async () => ({}))
+
+  const enable = async (account, marketCode = 'CA') => {
+    const res = { status(code) { this.code = code; return this }, json(payload) { this.payload = payload } }
+    await setup({ user: account, body: { brandName: '  Example Beauty  ', marketCode } }, res)
+    return res
+  }
+
+  assert.equal((await enable(buyer, 'invalid')).code, 400)
+  assert.equal((await enable({ ...buyer, isEmailVerified: false })).code, 403)
+  assert.equal((await enable({ ...buyer, isAdmin: true })).code, 403)
+  assert.equal(update.mock.callCount(), 0)
+  const response = await enable(buyer)
+  assert.equal(response.payload._id.toString(), buyer._id)
+  assert.equal(response.payload.email, buyer.email)
+  assert.equal(response.payload.isSeller, true)
+  assert.equal((await gate(seller)).res.code, 403)
+  assert.deepEqual(update.mock.calls[0].arguments[1].$set, {
+    isSeller: true,
+    'sellerProfile.brandName': 'Example Beauty',
+    'sellerProfile.marketCode': 'CA',
+    'sellerProfile.country': 'Canada',
+    'sellerProfile.activationCurrency': 'CAD',
+    'sellerProfile.membershipCurrency': 'CAD',
+    'sellerProfile.acceptedPaymentMethods': ['card'],
+  })
+  assert.equal((await enable(seller)).payload._id.toString(), buyer._id)
+  assert.equal(update.mock.callCount(), 1)
 })
 
 test('new unpaid sellers cannot upload; activated and existing sellers retain access', async t => {

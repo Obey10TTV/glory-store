@@ -76,7 +76,8 @@ const purposeLabels = {
   'login-2fa': 'Your Glory sign-in code',
   'enable-2fa': 'Confirm two-factor authentication',
   'disable-2fa': 'Confirm two-factor authentication changes',
-  'recovery-2fa': 'Confirm new Glory recovery codes'
+  'recovery-2fa': 'Confirm new Glory recovery codes',
+  'delete-account': 'Confirm deletion of your Glory account'
 }
 
 const sendOtpEmail = async ({ to, code, purpose = 'verify-email' }) => {
@@ -84,7 +85,7 @@ const sendOtpEmail = async ({ to, code, purpose = 'verify-email' }) => {
   const subject = purposeLabels[purpose] || 'Your Glory verification code'
 
   if (!emailTransport?.mailer || !emailTransport.from) {
-    if (process.env.NODE_ENV === 'production') {
+    if (process.env.NODE_ENV === 'production' || purpose === 'delete-account') {
       throw new Error('Email service is not configured')
     }
 
@@ -149,24 +150,6 @@ const sendOrderStatusEmail = async ({ order, status, trackingNumber = '' }) => {
   }
 }
 
-const sendPrivacyRequestEmail = async ({ to, name, action }) => {
-  const emailTransport = getTransporter()
-  if (!emailTransport?.mailer || !emailTransport.from) {
-    logger.info({ type: 'PRIVACY_EMAIL_SKIPPED', to, action })
-    return
-  }
-  const requested = action === 'requested'
-  await emailTransport.mailer.sendMail({
-    from: emailTransport.from,
-    to,
-    subject: requested ? 'Glory account deletion request received' : 'Glory account deletion request cancelled',
-    text: requested
-      ? `Hi ${name}, we received your account deletion request. Your account remains available while the request is reviewed.`
-      : `Hi ${name}, your Glory account deletion request has been cancelled.`,
-    html: `<div style="font-family:Arial,sans-serif;color:#111;line-height:1.6"><h2>${requested ? 'Deletion request received' : 'Deletion request cancelled'}</h2><p>Hi ${name}, ${requested ? 'we received your account deletion request. Your account remains available while the request is reviewed.' : 'your Glory account deletion request has been cancelled.'}</p></div>`
-  })
-}
-
 const sendTrustSafetyAlert = async ({ reportId, listingId, reason, priority, triageDueAt }) => {
   const to = String(process.env.TRUST_SAFETY_EMAIL || '').trim()
   const emailTransport = getTransporter()
@@ -190,4 +173,4 @@ const sendTrustSafetyAlert = async ({ reportId, listingId, reason, priority, tri
   return true
 }
 
-module.exports = { getEmailTransportConfig, sendOtpEmail, sendPasswordResetEmail, sendOrderStatusEmail, sendPrivacyRequestEmail, sendTrustSafetyAlert }
+module.exports = { getEmailTransportConfig, sendOtpEmail, sendPasswordResetEmail, sendOrderStatusEmail, sendTrustSafetyAlert }

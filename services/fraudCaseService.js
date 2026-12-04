@@ -4,11 +4,11 @@ const User = require('../models/user')
 
 const openStatus = { $in: ['received', 'in_review'] }
 
-const hasOpenFraudCase = async (accountId) => {
-  const [caseRecord, listingReport] = await Promise.all([
-    FraudCase.exists({ $or: [{ reportedAccount: accountId }, { reporter: accountId }], status: openStatus }),
-    ListingReport.exists({ $or: [{ seller: accountId }, { reporter: accountId }], status: openStatus, reason: { $in: fraudReasons } })
-  ])
+const hasOpenFraudCase = async (accountId, session = null) => {
+  const fraud = FraudCase.exists({ $or: [{ reportedAccount: accountId }, { reporter: accountId }], status: openStatus })
+  const report = ListingReport.exists({ $or: [{ seller: accountId }, { reporter: accountId }], status: openStatus, reason: { $in: fraudReasons } })
+  if (session) return Boolean(await fraud.session(session) || await report.session(session))
+  const [caseRecord, listingReport] = await Promise.all([fraud, report])
   return Boolean(caseRecord || listingReport)
 }
 

@@ -92,6 +92,7 @@ const updateLoginChallenge = (User, { userId, path, challenge, valid, conditions
 }
 
 module.exports = {
+  OTP_MAX_ATTEMPTS,
   generateOtp,
   createOtpChallenge,
   isInCooldown,

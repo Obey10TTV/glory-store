@@ -122,15 +122,6 @@ const skinGuideLimiter = rateLimit({
   legacyHeaders: false
 })
 
-// Marketplace conversations are useful, but must not become a spam channel.
-const conversationLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: 40,
-  message: { message: 'Too many messages, please try again later.' },
-  standardHeaders: true,
-  legacyHeaders: false
-})
-
 // Reports are intentionally rate-limited to reduce abuse of the moderation queue.
 const reportLimiter = rateLimit({
   windowMs: 24 * 60 * 60 * 1000,
@@ -864,7 +855,6 @@ module.exports = {
   uploadLimiter,
   paymentLimiter,
   skinGuideLimiter,
-  conversationLimiter,
   reportLimiter,
   moderationLimiter,
   sanitizeInput,

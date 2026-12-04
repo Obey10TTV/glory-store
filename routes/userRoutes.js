@@ -7,6 +7,7 @@ const Product = require('../models/product')
 const Review = require('../models/review')
 const { protect } = require('../middleware/auth')
 const { requestPasswordReset, confirmPasswordReset } = require('../services/passwordReset')
+const { startAccountDeletion, confirmAccountDeletion } = require('../services/accountDeletion')
 const {
   authLimiter,
   otpLimiter,
@@ -35,7 +36,7 @@ const {
   consumeRecoveryCode
 } = require('../utils/otp')
 const { getGoogleAuthOptions, verifyGoogleCredential } = require('../utils/googleAuth')
-const { sendOtpEmail, sendPrivacyRequestEmail } = require('../utils/email')
+const { sendOtpEmail } = require('../utils/email')
 const { logger, sanitizeErrorMessage } = require('../middleware/logger')
 const { recordAudit } = require('../utils/audit')
 const { getRequiredSellerDocumentTypes, hasVerifiedSellerIdentity } = require('../utils/sellerVerification')
@@ -291,7 +292,9 @@ router.post('/register', validateRegister, handleValidationErrors, async (req, r
         })
       }
 
-      return res.status(400).json({ message: 'User already exists' })
+      return res.status(400).json({ message: isSeller
+        ? 'This email already has a Glory account. Sign in, then choose Sell on Glory.'
+        : 'User already exists' })
     }
 
     const user = await User.create({
@@ -835,48 +838,50 @@ router.get('/privacy/export', protect, async (req, res) => {
   }
 })
 
-router.post('/privacy/deletion-request', protect, async (req, res) => {
-  try {
-    const password = String(req.body.password || '')
-    const user = await User.findById(req.user._id)
-    if (!user || !(await user.matchPassword(password))) {
-      return res.status(401).json({ message: 'Enter your current password to confirm this request' })
-    }
-    const activeOrders = await Order.countDocuments({
-      buyer: user._id,
-      status: { $in: ['Pending', 'Processing', 'Shipped', 'CancellationRequested'] }
-    })
-    if (activeOrders > 0) {
-      return res.status(409).json({ message: 'Resolve active orders before requesting account deletion' })
-    }
-    user.privacy.deletionRequestedAt = new Date()
-    user.privacy.deletionStatus = 'pending'
-    await user.save()
-    await recordAudit(req, {
-      action: 'privacy_deletion_requested', entityType: 'privacy', entityId: user._id.toString(),
-      summary: 'User requested account deletion'
-    })
-    await sendPrivacyRequestEmail({ to: user.email, name: user.name, action: 'requested' })
-    res.json({ message: 'Deletion request received', privacy: user.privacy })
-  } catch (error) {
-    handleRouteError(res, error)
-  }
-})
+router.post('/privacy/deletion/start', protect, otpLimiter, startAccountDeletion)
+router.post('/privacy/deletion/confirm', protect, otpLimiter, validateOtpOnly, handleValidationErrors, confirmAccountDeletion)
 
-router.delete('/privacy/deletion-request', protect, async (req, res) => {
+router.route('/privacy/deletion-request').all(protect, (req, res) => res.status(410).json({
+  message: 'Open Account privacy to delete your account using an email verification code.'
+}))
+
+router.post('/seller/setup', protect, authLimiter, async (req, res) => {
   try {
-    const user = await User.findById(req.user._id)
-    if (!user) return res.status(404).json({ message: 'User not found' })
-    user.privacy.deletionStatus = 'cancelled'
-    await user.save()
+    const brandName = typeof req.body?.brandName === 'string' ? req.body.brandName.trim() : ''
+    const marketCode = req.body?.marketCode
+    if (brandName.length < 2 || brandName.length > 80 || !['GB', 'US', 'CA'].includes(marketCode)) {
+      return res.status(400).json({ message: 'Enter a brand name and choose a supported marketplace.' })
+    }
+    if (req.user.isEmailVerified === false) {
+      return res.status(403).json({ message: 'Verify your account email before setting up a seller profile.' })
+    }
+    if (req.user.isSeller) return res.json(getAuthPayload(req.user))
+    if (req.user.isAdmin) return res.status(403).json({ message: 'Use a buyer account to set up a seller profile.' })
+
+    const marketplace = getMarketplaceConfig(marketCode)
+    const user = await User.findOneAndUpdate({
+      _id: req.user._id, isSeller: { $ne: true }, isAdmin: { $ne: true }, isEmailVerified: { $ne: false },
+    }, { $set: {
+      isSeller: true,
+      'sellerProfile.brandName': brandName,
+      'sellerProfile.marketCode': marketCode,
+      'sellerProfile.country': marketplace.marketName,
+      'sellerProfile.activationCurrency': marketplace.currency,
+      'sellerProfile.membershipCurrency': marketplace.currency,
+      'sellerProfile.acceptedPaymentMethods': ['card'],
+    } }, { new: true, runValidators: true })
+
+    if (!user) {
+      const existing = await User.findOne({ _id: req.user._id, isSeller: true })
+      return existing ? res.json(getAuthPayload(existing)) : res.status(409).json({ message: 'Your account changed. Reload and try again.' })
+    }
     await recordAudit(req, {
-      action: 'privacy_deletion_cancelled', entityType: 'privacy', entityId: user._id.toString(),
-      summary: 'User cancelled account deletion request'
+      action: 'seller_profile_enabled', entityType: 'user', entityId: user._id.toString(),
+      summary: 'Buyer enabled seller setup on the existing account'
     })
-    await sendPrivacyRequestEmail({ to: user.email, name: user.name, action: 'cancelled' })
-    res.json({ message: 'Deletion request cancelled', privacy: user.privacy })
+    return res.json(getAuthPayload(user))
   } catch (error) {
-    handleRouteError(res, error)
+    return handleRouteError(res, error)
   }
 })
 

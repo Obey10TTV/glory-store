@@ -19,6 +19,12 @@ const otpChallengeSchema = new mongoose.Schema({
   _id: false
 })
 
+const deletionChallengeSchema = new mongoose.Schema({
+  ...otpChallengeSchema.obj,
+  sessionId: String,
+  email: String
+}, { _id: false })
+
 const authSessionSchema = new mongoose.Schema({
   sessionId: { type: String, required: true },
   tokenHash: { type: String, required: true },
@@ -166,6 +172,7 @@ const userSchema = new mongoose.Schema({
       default: 'none'
     }
   },
+  accountDeletionChallenge: { type: deletionChallengeSchema, select: false },
   sellerProfile: {
     brandName: {
       type: String,
@@ -408,6 +415,7 @@ const userSchema = new mongoose.Schema({
 })
 
 const removeSensitiveFields = (ret) => {
+  delete ret.accountDeletionChallenge
   delete ret.password
   delete ret.passwordReset
   delete ret.googleSubject

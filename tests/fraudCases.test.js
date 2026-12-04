@@ -19,12 +19,12 @@ const response = () => ({
 const handler = (router, path) => router.stack.find(layer => layer.route?.path === path).route.stack.at(-1).handle
 const id = () => new Types.ObjectId()
 
-test('buyers and sellers cannot start or send marketplace messages', async () => {
-  for (const path of ['/', '/:id/messages']) {
-    const postRoute = conversationRoutes.stack.find(layer => layer.route?.path === path && layer.route.methods.post)
-    assert.ok(postRoute)
+test('buyers and sellers cannot access or use the retired conversation routes', async () => {
+  for (const [method, path] of [['get', '/'], ['post', '/'], ['get', '/:id'], ['post', '/:id/messages'], ['patch', '/:id/close'], ['post', '/:id/transaction-confirmation']]) {
+    const route = conversationRoutes.stack.find(layer => layer.route?.path === path && layer.route.methods[method])
+    assert.ok(route)
     const res = response()
-    await postRoute.route.stack.at(-1).handle({}, res)
+    await route.route.stack.at(-1).handle({}, res)
     assert.equal(res.statusCode, 410)
     assert.match(res.body.message, /Contact Glory support/)
   }
@@ -87,21 +87,4 @@ test('an open fraud case blocks deletion for either involved account', async (t)
   }, res)
   assert.equal(res.statusCode, 409)
   assert.equal(remove.mock.callCount(), 0)
-})
-
-test('seller cannot confirm a transaction without independently checking payment', async (t) => {
-  const buyer = id()
-  const seller = id()
-  const thread = id()
-  t.mock.method(Conversation, 'findById', async () => ({
-    _id: thread, buyer, seller, status: 'open', messages: [{ sender: buyer }, { sender: seller }]
-  }))
-  const update = t.mock.method(Conversation, 'updateOne', async () => { throw new Error('Confirmation must not run') })
-  const res = response()
-  await handler(conversationRoutes, '/:id/transaction-confirmation')({
-    params: { id: String(thread) }, body: { paymentChecked: 'true' }, user: { _id: seller }
-  }, res)
-  assert.equal(res.statusCode, 400)
-  assert.match(res.body.message, /payment has cleared/)
-  assert.equal(update.mock.callCount(), 0)
 })
