@@ -411,6 +411,7 @@ router.put('/users/:id/seller-status', protect, admin, async (req, res) => {
           message: `Approve all required documents first: ${missing.join(', ')}`
         })
       }
+      user.$where = { ...user.$where, 'sellerProfile.marketCode': user.sellerProfile.marketCode }
     }
 
     user.isSeller = true
@@ -474,6 +475,12 @@ router.put('/users/:id/documents/:documentId', protect, admin, async (req, res) 
     const document = user?.sellerProfile?.documents?.id(req.params.documentId)
     if (!document) return res.status(404).json({ message: 'Verification document not found' })
 
+    if (document.type === 'address' && status === 'approved') {
+      if (req.body.confirmedMarketCode !== user.sellerProfile.marketCode) {
+        return res.status(400).json({ message: 'Confirm that the address evidence matches the seller’s current marketplace country.' })
+      }
+      user.$where = { ...user.$where, 'sellerProfile.marketCode': user.sellerProfile.marketCode }
+    }
     document.status = status
     document.note = note
     document.reviewedAt = new Date()

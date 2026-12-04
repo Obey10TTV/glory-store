@@ -928,6 +928,7 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
     ]
 
     const currentMarketCode = normalizeMarketCode(user.sellerProfile.marketCode, 'GB')
+    const previousTaxStatus = user.sellerProfile.taxStatus
     const requestedMarketCode = Object.prototype.hasOwnProperty.call(req.body, 'marketCode')
       ? normalizeMarketCode(req.body.marketCode, currentMarketCode)
       : currentMarketCode
@@ -952,6 +953,18 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
         ...user.$where,
         'sellerProfile.activationPaymentReference': reference || { $in: [null, ''] }
       }
+      user.sellerProfile.verificationStatus = 'incomplete'
+      user.sellerProfile.verificationNote = ''
+      user.sellerProfile.submittedAt = undefined
+      user.sellerProfile.reviewedAt = undefined
+      for (const document of user.sellerProfile.documents || []) {
+        if (['address', 'tax'].includes(document.type)) {
+          document.status = 'pending'
+          document.note = ''
+          document.reviewedAt = undefined
+          document.reviewedBy = undefined
+        }
+      }
     }
 
     allowedFields.forEach((field) => {
@@ -959,6 +972,13 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
         user.sellerProfile[field] = req.body[field]
       }
     })
+
+    if (previousTaxStatus !== 'registered' && user.sellerProfile.taxStatus === 'registered'
+      && !user.sellerProfile.documents?.some(document => document.type === 'tax' && document.status === 'approved')) {
+      user.sellerProfile.verificationStatus = 'incomplete'
+      user.sellerProfile.submittedAt = undefined
+      user.sellerProfile.reviewedAt = undefined
+    }
 
     if (user.sellerProfile.storefrontPublished && String(user.sellerProfile.storeName || '').trim().length < 2) {
       return res.status(400).json({ message: 'Add a public store name before publishing your storefront.' })
