@@ -4,6 +4,7 @@ const cloudinary = require('cloudinary').v2
 const multer = require('multer')
 const { randomUUID } = require('node:crypto')
 const { protect, verifiedSeller } = require('../middleware/auth')
+const { logger } = require('../middleware/logger')
 const User = require('../models/user')
 const {
   SELLER_DOCUMENT_TYPES,
@@ -202,6 +203,7 @@ router.post('/reprocess-product-image', protect, verifiedSeller, async (req, res
 })
 
 router.post('/seller-document', protect, runUpload(sellerDocumentUpload.single('document'), async (req, res) => {
+  let phase = 'seller lookup'
   try {
     const documentType = String(req.body.type || '').toLowerCase()
     const documentKind = String(req.body.kind || '').toLowerCase()
@@ -224,7 +226,9 @@ router.post('/seller-document', protect, runUpload(sellerDocumentUpload.single('
     if (user.isEmailVerified === false || !user.twoFactor?.enabled || !hasVerifiedSellerIdentity(user.sellerProfile)) {
       return res.status(403).json({ message: 'Complete account security and the hosted identity check before uploading business evidence.' })
     }
+    phase = 'file validation'
     const { buffer, mimeType, resourceType, format } = await normalizeVerificationDocument(req.file)
+    phase = 'private storage'
     const uploaded = await uploadBuffer(buffer, {
       folder: `glory-store/private/seller-${req.user._id}`,
       type: 'authenticated',
@@ -235,6 +239,7 @@ router.post('/seller-document', protect, runUpload(sellerDocumentUpload.single('
       unique_filename: true
     })
 
+    phase = 'document record'
     const existing = user.sellerProfile.documents.find(doc => doc.type === documentType)
     const previous = existing && { publicId: existing.publicId, resourceType: existing.resourceType }
     user.$where = {
@@ -290,7 +295,24 @@ router.post('/seller-document', protect, runUpload(sellerDocumentUpload.single('
       }
     })
   } catch (error) {
-    respondToUploadError(res, error, 'Document upload could not be completed.')
+    if (error instanceof multer.MulterError || error.statusCode === 400) {
+      return respondToUploadError(res, error, 'Document upload could not be completed.')
+    }
+    const providerStatus = Number(error.http_code || error.statusCode)
+    logger.error('SELLER_DOCUMENT_UPLOAD_FAILED', {
+      requestId: req.requestId,
+      phase,
+      providerStatus: Number.isInteger(providerStatus) ? providerStatus : undefined,
+      errorType: /^[a-zA-Z0-9_]{1,64}$/.test(error.name || '') ? error.name : undefined,
+      invalidFields: error.name === 'ValidationError'
+        ? Object.keys(error.errors || {}).filter(name => /^[a-zA-Z0-9_.]{1,100}$/.test(name))
+        : undefined
+    })
+    res.locals.isPublicVerificationFailure = true
+    return res.status(503).json({
+      message: 'Glory could not save this verification document. Try uploading it again shortly.',
+      requestId: req.requestId
+    })
   }
 }))
 
