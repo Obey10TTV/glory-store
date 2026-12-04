@@ -33,7 +33,7 @@ const SELLER_DOCUMENT_KINDS = Object.freeze({
 const SELLER_DOCUMENT_TYPES = Object.freeze(Object.keys(SELLER_DOCUMENT_KINDS))
 
 const getRequiredSellerDocumentTypes = (sellerProfile = {}) => {
-  const required = ['business', 'address']
+  const required = ['business']
   if (sellerProfile.taxStatus === 'registered') required.push('tax')
   return required
 }

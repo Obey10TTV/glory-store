@@ -1,6 +1,13 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const User = require('../models/user')
+const { getRequiredSellerDocumentTypes } = require('../utils/sellerVerification')
+
+test('seller review requires business evidence and tax evidence only when registered', () => {
+  assert.deepEqual(getRequiredSellerDocumentTypes(), ['business'])
+  assert.deepEqual(getRequiredSellerDocumentTypes({ taxStatus: 'not_registered' }), ['business'])
+  assert.deepEqual(getRequiredSellerDocumentTypes({ taxStatus: 'registered' }), ['business', 'tax'])
+})
 
 test('seller JSON never exposes payout, activation or private document storage references', () => {
   const user = new User({
