@@ -6,6 +6,7 @@ const { protect, seller, verifiedSeller, hasAdminAccess } = require('../middlewa
 const { hasApprovedSellerProfile } = require('../utils/sellerVerification')
 const { canSellAfterActivation, getSellerActivationStatus } = require('../services/sellerActivation')
 const { hashToken } = require('../utils/authSession')
+const { getAppOrigin } = require('../utils/originPolicy')
 const Order = require('../models/order')
 const User = require('../models/user')
 const Product = require('../models/product')
@@ -396,8 +397,25 @@ router.get('/seller/status', protect, async (req, res) => {
   }
 })
 
+const identityUnavailable = (req, res, error) => {
+  const message = stripe
+    ? 'Stripe Identity could not open or refresh your check. Try again, or give Glory support the request reference.'
+    : 'Photo ID verification is unavailable because Glory has not connected Stripe Identity yet.'
+  if (error) {
+    logger.error({
+      type: 'SELLER_IDENTITY_UNAVAILABLE',
+      requestId: req.requestId,
+      providerStatus: Number.isInteger(error.statusCode) ? error.statusCode : undefined,
+      providerCode: /^[a-z_]{1,60}$/.test(error.code || '') ? error.code : undefined,
+    })
+  }
+  res.locals.isPublicVerificationFailure = true
+  return res.status(503).json({ message, requestId: req.requestId })
+}
+
 router.get('/seller/identity/status', protect, seller, async (req, res) => {
   try {
+    if (!stripe) return identityUnavailable(req, res)
     const user = await User.findById(req.user._id)
       .select('+sellerProfile.identityVerification.sessionId')
     if (!user?.isSeller) return res.status(403).json({ message: 'Not authorized as seller' })
@@ -409,13 +427,13 @@ router.get('/seller/identity/status', protect, seller, async (req, res) => {
     const refreshed = await User.findById(req.user._id)
     res.json(refreshed?.sellerProfile?.identityVerification || { provider: 'none', status: 'not_started' })
   } catch (error) {
-    res.status(500).json({ message: 'Unable to load identity verification status.' })
+    return identityUnavailable(req, res, error)
   }
 })
 
 router.post('/seller/identity/session', protect, seller, async (req, res) => {
   try {
-    if (!stripe) return res.status(503).json({ message: 'Hosted identity verification is not configured yet.' })
+    if (!stripe) return identityUnavailable(req, res)
     if (req.body.acceptDisclosure !== true) {
       return res.status(400).json({ message: 'Review and accept the identity-verification privacy disclosure first.' })
     }
@@ -440,7 +458,7 @@ router.post('/seller/identity/session', protect, seller, async (req, res) => {
       }
     }
 
-    const returnUrl = new URL('/seller/onboarding', getClientOrigin())
+    const returnUrl = new URL('/seller/onboarding', getAppOrigin())
     returnUrl.searchParams.set('identity', 'return')
     if (typeof req.body.campaign === 'string' && /^[a-z0-9_]{1,60}$/.test(req.body.campaign)) {
       returnUrl.searchParams.set('campaign', req.body.campaign)
@@ -474,11 +492,10 @@ router.post('/seller/identity/session', protect, seller, async (req, res) => {
       summary: 'Hosted seller identity verification started',
       requestId: req.requestId || ''
     })
+    if (!session.url) return identityUnavailable(req, res, { code: 'missing_hosted_url' })
     res.json({ url: session.url, status: session.status })
   } catch (error) {
-    res.status(error.statusCode || 500).json({
-      message: error.statusCode ? error.message : 'Identity verification could not be started.'
-    })
+    return identityUnavailable(req, res, error)
   }
 })
 
