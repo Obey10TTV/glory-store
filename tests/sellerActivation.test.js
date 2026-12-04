@@ -13,7 +13,10 @@ const user = {
   isSeller: true,
   isEmailVerified: true,
   twoFactor: { enabled: true },
-  sellerProfile: { marketCode: 'GB', verificationStatus: 'verified', activationStatus: 'unpaid' }
+  sellerProfile: {
+    brandName: 'Example Beauty', marketCode: 'GB', verificationStatus: 'verified', activationStatus: 'unpaid',
+    identityVerification: { status: 'verified' },
+  }
 }
 
 const gate = async (account) => {
@@ -72,6 +75,8 @@ test('new unpaid sellers cannot upload; activated and existing sellers retain ac
   assert.equal((await gate(user)).res.code, 403)
   const paid = { ...user, sellerProfile: { ...user.sellerProfile, activationStatus: 'paid' } }
   assert.equal((await gate(paid)).allowed, true)
+  assert.equal((await gate({ ...paid, sellerProfile: { ...paid.sellerProfile, brandName: '' } })).res.code, 403)
+  assert.equal((await gate({ ...paid, sellerProfile: { ...paid.sellerProfile, identityVerification: { status: 'processing' } } })).res.code, 403)
   assert.equal(listing.mock.callCount(), 1)
 
   listing.mock.mockImplementation(async () => ({ _id: 'existing-listing' }))

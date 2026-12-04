@@ -7,7 +7,8 @@ const { protect, verifiedSeller } = require('../middleware/auth')
 const User = require('../models/user')
 const {
   SELLER_DOCUMENT_TYPES,
-  isValidSellerDocumentKind
+  isValidSellerDocumentKind,
+  hasVerifiedSellerIdentity
 } = require('../utils/sellerVerification')
 const { fileMatchesAllowedType, safeOriginalName } = require('../utils/fileValidation')
 const {
@@ -220,6 +221,9 @@ router.post('/seller-document', protect, runUpload(sellerDocumentUpload.single('
     }
     const user = await User.findById(req.user._id)
     if (!user) return res.status(404).json({ message: 'User not found' })
+    if (user.isEmailVerified === false || !user.twoFactor?.enabled || !hasVerifiedSellerIdentity(user.sellerProfile)) {
+      return res.status(403).json({ message: 'Complete account security and the hosted identity check before uploading business evidence.' })
+    }
     const { buffer, mimeType, resourceType, format } = await normalizeVerificationDocument(req.file)
     const uploaded = await uploadBuffer(buffer, {
       folder: `glory-store/private/seller-${req.user._id}`,

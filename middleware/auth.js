@@ -4,6 +4,7 @@ const { ACCESS_COOKIE, SESSION_IDLE_MS } = require('../utils/authSession')
 const { getSellerActivationStatus, canSellAfterActivation } = require('../services/sellerActivation')
 const { getMarketplaceConfig } = require('../services/marketplaceService')
 const { getJwtVerificationOptions } = require('../utils/runtimeSecurity')
+const { hasApprovedSellerProfile } = require('../utils/sellerVerification')
 
 // Protect any route - must be logged in
 const protect = async (req, res, next) => {
@@ -86,7 +87,7 @@ const verifiedSeller = async (req, res, next) => {
     return res.status(403).json({ message: 'Verify your email before managing listings.' })
   }
 
-  if (req.user.sellerProfile?.verificationStatus !== 'verified') {
+  if (!hasApprovedSellerProfile(req.user.sellerProfile)) {
     return res.status(403).json({ message: 'Your seller profile must be verified before submitting listings.' })
   }
 

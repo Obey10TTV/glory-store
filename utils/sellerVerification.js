@@ -45,6 +45,12 @@ const hasVerifiedSellerIdentity = (sellerProfile = {}) => (
   ))
 )
 
+const hasApprovedSellerProfile = profile => Boolean(
+  profile?.verificationStatus === 'verified'
+  && String(profile.brandName || '').trim().length >= 2
+  && hasVerifiedSellerIdentity(profile)
+)
+
 const isValidSellerDocumentKind = (type, kind) => (
   SELLER_DOCUMENT_KINDS[type]?.includes(kind) || false
 )
@@ -54,5 +60,6 @@ module.exports = {
   SELLER_DOCUMENT_TYPES,
   getRequiredSellerDocumentTypes,
   hasVerifiedSellerIdentity,
+  hasApprovedSellerProfile,
   isValidSellerDocumentKind
 }

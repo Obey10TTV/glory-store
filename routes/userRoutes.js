@@ -975,9 +975,12 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
     )
 
     if (req.body.submitForReview) {
+      if (user.isEmailVerified === false || !user.twoFactor?.enabled) {
+        return res.status(403).json({ message: 'Verify your email and enable two-factor authentication before submitting your seller profile.' })
+      }
       if (!isSellerProfileComplete(user.sellerProfile)) {
         return res.status(400).json({
-          message: 'Please complete store name, business email, phone, city and county or region before submitting for verification.'
+          message: 'Complete your brand name, store name, business email, phone, city and region before submitting for verification.'
         })
       }
 

@@ -3,6 +3,7 @@ const Stripe = require('stripe')
 const { BEAUTY_CATEGORIES } = require('../utils/catalogTaxonomy')
 const router = express.Router()
 const { protect, seller, verifiedSeller, hasAdminAccess } = require('../middleware/auth')
+const { hasApprovedSellerProfile } = require('../utils/sellerVerification')
 const { canSellAfterActivation, getSellerActivationStatus } = require('../services/sellerActivation')
 const { hashToken } = require('../utils/authSession')
 const Order = require('../models/order')
@@ -439,6 +440,11 @@ router.post('/seller/identity/session', protect, seller, async (req, res) => {
       }
     }
 
+    const returnUrl = new URL('/seller/onboarding', getClientOrigin())
+    returnUrl.searchParams.set('identity', 'return')
+    if (typeof req.body.campaign === 'string' && /^[a-z0-9_]{1,60}$/.test(req.body.campaign)) {
+      returnUrl.searchParams.set('campaign', req.body.campaign)
+    }
     const session = await stripe.identity.verificationSessions.create({
       type: 'document',
       client_reference_id: user._id.toString(),
@@ -450,7 +456,7 @@ router.post('/seller/identity/session', protect, seller, async (req, res) => {
           require_matching_selfie: true
         }
       },
-      return_url: `${getClientOrigin()}/seller?identity=return`
+      return_url: returnUrl.toString()
     })
     identity.provider = 'stripe_identity'
     identity.status = identityStatusFromStripe(session.status)
@@ -498,7 +504,7 @@ router.post('/seller/subscription', protect, seller, async (req, res) => {
     if (user.isEmailVerified === false || !user.twoFactor?.enabled) {
       return res.status(403).json({ message: 'Verify your email and enable two-factor authentication first' })
     }
-    if (user.sellerProfile.verificationStatus !== 'verified') {
+    if (!hasApprovedSellerProfile(user.sellerProfile)) {
       return res.status(403).json({ message: 'Complete seller verification before choosing a paid plan.' })
     }
     if (
@@ -646,7 +652,7 @@ router.post('/seller/activation', protect, async (req, res) => {
     if (user.isEmailVerified === false || !user.twoFactor?.enabled) {
       return res.status(403).json({ message: 'Verify your email and enable two-factor authentication first' })
     }
-    if (user.sellerProfile.verificationStatus !== 'verified') {
+    if (!hasApprovedSellerProfile(user.sellerProfile)) {
       return res.status(403).json({ message: 'Seller verification must be approved before activation payment' })
     }
     if (!marketplace.sellerActivationRequired || canSellAfterActivation(await getSellerActivationStatus(user, marketplace))) {
