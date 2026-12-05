@@ -1,5 +1,5 @@
 const CATEGORY_PRODUCT_TYPES = Object.freeze({
-  Skincare: [
+  'Skincare': [
     'Cleanser',
     'Toner',
     'Serum',
@@ -9,9 +9,12 @@ const CATEGORY_PRODUCT_TYPES = Object.freeze({
     'Exfoliant',
     'Eye Care',
     'Lip Care',
+    'Under-Eye Patches',
+    'Pimple Patches',
+    'Face Razor',
     'Other Skincare'
   ],
-  Haircare: [
+  'Haircare': [
     'Shampoo',
     'Conditioner',
     'Leave-in Conditioner',
@@ -24,9 +27,24 @@ const CATEGORY_PRODUCT_TYPES = Object.freeze({
     'Hair Colour',
     'Wig',
     'Hair Extensions',
+    'Dry Shampoo',
+    'Detangling Cream',
+    'Hair Serum',
+    'Hair Gel',
+    'Hair Glue',
+    'Hairbrush',
+    'Detangling Brush',
+    'Hair Dryer',
+    'Flat Iron',
+    'Microfibre Towel',
+    'Satin Pillowcase',
+    'Hair Bonnet',
+    'Satin Hair Scarf',
+    'Silk Hair Bonnet',
+    'Silk Scarf',
     'Other Haircare'
   ],
-  Makeup: [
+  'Makeup': [
     'Foundation',
     'Concealer',
     'Powder',
@@ -39,23 +57,51 @@ const CATEGORY_PRODUCT_TYPES = Object.freeze({
     'Lipstick',
     'Lip Gloss',
     'Setting Spray',
+    'Tinted Sunscreen',
+    'Primer',
+    'Contour',
+    'Compact Powder',
+    'Translucent Loose Powder',
+    'Setting Powder',
+    'Finishing Spray',
+    'Eyebrow Pencil',
+    'Eyebrow Gel',
+    'Eyeshadow Primer',
+    'Lip Liner',
+    'Lip Oil',
+    'Lip Balm',
+    'Eyelash Curler',
+    'Makeup Brush',
+    'Makeup Sponge',
     'Other Makeup'
   ],
-  Nails: [
+  'Nails': [
     'Nail Polish',
     'Gel Polish',
     'Nail Treatment',
     'Press-on Nails',
     'Nail Extension',
     'Nail Care Tool',
+    'Nail Glue',
+    'Nail Clipper',
+    'UV/LED Nail Lamp',
+    'Electric Nail Drill',
+    'Nail Kit',
+    'Hand Mask',
+    'Foot Mask',
+    'Foot Scrub',
+    'Foot Cream',
+    'Foot File',
+    'Other Foot Care',
     'Other Nails'
   ],
-  Lashes: [
+  'Lashes': [
     'Strip Lashes',
     'Individual Lashes',
     'Lash Extension',
     'Lash Adhesive',
     'Lash Care',
+    'Cluster Lashes',
     'Other Lashes'
   ],
   'Body Care': [
@@ -66,6 +112,11 @@ const CATEGORY_PRODUCT_TYPES = Object.freeze({
     'Body Scrub',
     'Deodorant',
     'Hand Care',
+    'Face Wash',
+    'Intimate Wash',
+    'Bath Bomb',
+    'Exfoliating Gloves',
+    'Sunscreen',
     'Other Body Care'
   ],
   'Body Liquid': [
@@ -75,7 +126,7 @@ const CATEGORY_PRODUCT_TYPES = Object.freeze({
     'Shower Oil',
     'Other Body Liquid'
   ],
-  Fragrance: [
+  'Fragrance': [
     'Eau de Parfum',
     'Eau de Toilette',
     'Perfume Oil',
@@ -161,7 +212,42 @@ const isValidProductType = (category, productType) => (
   Boolean(canonicalizeProductType(category, productType))
 )
 
-const isCosmeticsCategory = (category) => !['Scented Candles', 'Tools & Accessories'].includes(category)
+const nonCosmeticTypes = {
+  'Skincare': [
+    'Face Razor'
+  ],
+  'Haircare': [
+    'Hairbrush',
+    'Detangling Brush',
+    'Hair Dryer',
+    'Flat Iron',
+    'Microfibre Towel',
+    'Satin Pillowcase',
+    'Hair Bonnet',
+    'Satin Hair Scarf',
+    'Silk Hair Bonnet',
+    'Silk Scarf'
+  ],
+  'Makeup': [
+    'Eyelash Curler',
+    'Makeup Brush',
+    'Makeup Sponge'
+  ],
+  'Nails': [
+    'Nail Clipper',
+    'UV/LED Nail Lamp',
+    'Electric Nail Drill',
+    'Foot File'
+  ],
+  'Body Care': [
+    'Exfoliating Gloves'
+  ]
+}
+
+const isCosmeticsCategory = (category, productType) => (
+  !['Scented Candles', 'Tools & Accessories'].includes(category)
+  && !nonCosmeticTypes[category]?.includes(canonicalizeProductType(category, productType))
+)
 
 module.exports = {
   BEAUTY_CATEGORIES,

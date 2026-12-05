@@ -37,7 +37,7 @@ const hasListingEvidence = (product) => {
     && String(evidence.batchCode || '').trim().length >= 2
     && String(evidence.responsiblePersonName || '').trim().length >= 2
   if (!hasCoreEvidence) return false
-  if (!isCosmeticsCategory(product.category)) return true
+  if (!isCosmeticsCategory(product.category, product.productType)) return true
 
   return Boolean(evidence.safetyDocumentationAvailable)
     && String(evidence.expiryOrPao || '').trim().length >= 2

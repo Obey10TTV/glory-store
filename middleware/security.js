@@ -554,7 +554,7 @@ const validateProduct = [
     .withMessage('Supplier invoice reference must be 160 characters or less'),
   body('listingEvidence.safetyDocumentationAvailable')
     .custom((value, { req }) => (
-      !isCosmeticsCategory(req.body.category) || value === true || value === 'true'
+      !isCosmeticsCategory(req.body.category, req.body.productType) || value === true || value === 'true'
     ))
     .withMessage('Confirm that safety or compliance information can be provided if Glory asks'),
   body('listingEvidence.responsiblePersonName')
