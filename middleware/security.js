@@ -4,7 +4,7 @@ const hpp = require('hpp')
 const xss = require('xss')
 const crypto = require('crypto')
 const { body, validationResult } = require('express-validator')
-const { BEAUTY_CATEGORIES, isCosmeticsCategory, isValidProductType } = require('../utils/catalogTaxonomy')
+const { BEAUTY_CATEGORIES, JEWELLERY_MATERIALS, isCosmeticsCategory, isValidProductType } = require('../utils/catalogTaxonomy')
 const { isStockProductImage } = require('../utils/productImageProcessing')
 
 const isUnitedKingdom = (country = '') => (
@@ -399,6 +399,13 @@ const validateProduct = [
     .withMessage('Product type must be between 2 and 100 characters')
     .custom((value, { req }) => isValidProductType(req.body.category, value))
     .withMessage('Choose a product type that belongs to the selected category'),
+  body('jewelleryMaterials')
+    .custom((value, { req }) => {
+      if (req.body.category !== 'Jewellery') return value === undefined
+      return Array.isArray(value) && value.length > 0 && value.length <= JEWELLERY_MATERIALS.length
+        && new Set(value).size === value.length && value.every(material => JEWELLERY_MATERIALS.includes(material))
+    })
+    .withMessage('Choose valid materials for this jewellery listing'),
   body('countryOfOrigin')
     .trim()
     .isLength({ min: 2, max: 100 })
@@ -538,7 +545,7 @@ const validateProduct = [
   body('listingEvidence.batchCode')
     .trim()
     .matches(/^[A-Za-z0-9/ -]{2,80}$/)
-    .withMessage('Enter the batch or lot code from the product packaging'),
+    .withMessage('Enter the batch, lot or item reference'),
   body('listingEvidence.expiryOrPao')
     .optional({ checkFalsy: true })
     .trim()

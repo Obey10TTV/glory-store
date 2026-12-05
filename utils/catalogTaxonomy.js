@@ -134,6 +134,9 @@ const CATEGORY_PRODUCT_TYPES = Object.freeze({
     'Gift Set',
     'Other Fragrance'
   ],
+  Jewellery: [
+    'Ring', 'Necklace', 'Chain', 'Bangle', 'Bracelet', 'Earring', 'Pendant', 'Anklet'
+  ],
   'Scented Candles': [
     'Jar Candle',
     'Pillar Candle',
@@ -187,6 +190,20 @@ const productTypeAliases = Object.freeze({
     combs: 'Comb'
   }
 })
+
+const JEWELLERY_MATERIALS = Object.freeze([
+  'solid-gold', 'gold-plated', 'sterling-silver', 'silver-plated',
+  'natural-diamond', 'lab-grown-diamond', 'gemstone', 'other'
+])
+
+const materialFilters = Object.freeze({
+  ...Object.fromEntries(JEWELLERY_MATERIALS.map(material => [material, [material]])),
+  diamond: ['natural-diamond', 'lab-grown-diamond']
+})
+
+const getJewelleryMaterialFilter = value => (
+  typeof value === 'string' && Object.hasOwn(materialFilters, value) ? materialFilters[value] : []
+)
 
 const normalizeKey = (value = '') => String(value)
   .trim()
@@ -245,12 +262,14 @@ const nonCosmeticTypes = {
 }
 
 const isCosmeticsCategory = (category, productType) => (
-  !['Scented Candles', 'Tools & Accessories'].includes(category)
+  !['Scented Candles', 'Tools & Accessories', 'Jewellery'].includes(category)
   && !nonCosmeticTypes[category]?.includes(canonicalizeProductType(category, productType))
 )
 
 module.exports = {
   BEAUTY_CATEGORIES,
+  JEWELLERY_MATERIALS,
+  getJewelleryMaterialFilter,
   CATEGORY_PRODUCT_TYPES,
   canonicalizeProductType,
   getProductTypes,

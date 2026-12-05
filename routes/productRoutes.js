@@ -6,7 +6,7 @@ const {
   validateProduct,
   handleValidationErrors
 } = require('../middleware/security')
-const { BEAUTY_CATEGORIES, canonicalizeProductType } = require('../utils/catalogTaxonomy')
+const { BEAUTY_CATEGORIES, canonicalizeProductType, getJewelleryMaterialFilter } = require('../utils/catalogTaxonomy')
 const {
   MARKET_CODES,
   getEffectiveSellerPlan,
@@ -35,10 +35,11 @@ const publicSellerFields = [
 ].join(' ')
 
 const escapeSearchTerm = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const catalogueSearchFields = ['name', 'brand', 'category', 'productType', 'description']
+const catalogueSearchFields = ['name', 'brand', 'category', 'productType', 'description', 'jewelleryMaterials']
 const searchCategoryAliases = new Map([
   ['perfume', 'Fragrance'],
-  ['perfumes', 'Fragrance']
+  ['perfumes', 'Fragrance'],
+  ['jewelry', 'Jewellery']
 ])
 const matchSearchWords = (term, fields) => ({
   $and: term.replace(/\b(skin|hair)[\s-]+care\b/gi, '$1care').split(/\s+/).map(word => {
@@ -103,6 +104,13 @@ router.get('/', async (req, res) => {
         return res.status(400).json({ message: 'Choose a product type that belongs to the selected category' })
       }
       query.productType = productType
+    }
+    if (req.query.material !== undefined) {
+      const materials = getJewelleryMaterialFilter(req.query.material)
+      if (category !== 'Jewellery' || !materials.length) {
+        return res.status(400).json({ message: 'Choose a supported jewellery material.' })
+      }
+      query.jewelleryMaterials = { $in: materials }
     }
     if (req.query.brand) query.brand = String(req.query.brand).slice(0, 80)
     if (req.query.minPrice || req.query.maxPrice) {
@@ -183,7 +191,7 @@ router.get('/suggestions', async (req, res) => {
     if (startsWith.length === 6) return res.json({ items: startsWith.map(withoutStockProductImages) })
     const related = await load({
       _id: { $nin: startsWith.map(product => product._id) },
-      ...matchSearchWords(term, catalogueSearchFields.slice(0, 4))
+      ...matchSearchWords(term, ['name', 'brand', 'category', 'productType', 'jewelleryMaterials'])
     }, 6 - startsWith.length)
     res.json({ items: [...startsWith, ...related].map(withoutStockProductImages) })
   } catch (error) {
@@ -227,7 +235,7 @@ router.get('/:id', async (req, res) => {
 router.post('/', protect, verifiedSeller, validateProduct, handleValidationErrors, async (req, res) => {
   try {
     const {
-      name, price, compareAtPrice, sku, size, productType, countryOfOrigin,
+      name, price, compareAtPrice, sku, size, productType, countryOfOrigin, jewelleryMaterials,
       barcode, description, ingredients, howToUse, keyBenefits, category,
       image, imageProcessing, images, galleryImageProcessing, variants, brand, countInStock, lowStockThreshold, listingEvidence,
       acceptedPaymentMethods
@@ -263,7 +271,7 @@ router.post('/', protect, verifiedSeller, validateProduct, handleValidationError
       marketCode
     )
     const product = await Product.create({
-      name, price, compareAtPrice, sku, size, productType: canonicalProductType, countryOfOrigin,
+      name, price, compareAtPrice, sku, size, productType: canonicalProductType, countryOfOrigin, jewelleryMaterials,
       barcode, description, ingredients, howToUse, keyBenefits, category,
       image, images, variants, brand: listingBrand, countInStock, lowStockThreshold,
       imageProcessing: prepareProductImageProcessing(cloudinary, imageProcessing, {
@@ -305,7 +313,7 @@ router.put('/:id', protect, verifiedSeller, validateProduct, handleValidationErr
 
     const allowedFields = [
       'name', 'price', 'compareAtPrice', 'sku', 'size', 'productType',
-      'countryOfOrigin', 'barcode', 'description', 'ingredients', 'howToUse',
+      'countryOfOrigin', 'barcode', 'description', 'ingredients', 'howToUse', 'jewelleryMaterials',
       'keyBenefits', 'category', 'image', 'images', 'variants', 'brand',
       'countInStock', 'lowStockThreshold', 'listingEvidence', 'acceptedPaymentMethods'
     ]
@@ -328,6 +336,7 @@ router.put('/:id', protect, verifiedSeller, validateProduct, handleValidationErr
       userId: req.user._id.toString(),
       isAdmin: hasAdminAccess(req)
     })
+    if (product.category !== 'Jewellery') product.jewelleryMaterials = undefined
     product.productType = canonicalizeProductType(product.category, product.productType)
     if (!product.productType) {
       return res.status(400).json({ message: 'Choose a product type that belongs to the selected category.' })

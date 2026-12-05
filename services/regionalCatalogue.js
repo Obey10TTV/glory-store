@@ -29,6 +29,7 @@ const previewOperation = (source, { marketCode, currency, rate }) => {
           brand: source.brand,
           category: source.category,
           productType: source.productType,
+          ...(source.jewelleryMaterials?.length && { jewelleryMaterials: source.jewelleryMaterials }),
           description: source.description,
           size: source.size,
           ingredients: source.ingredients,

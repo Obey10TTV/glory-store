@@ -1,4 +1,5 @@
 const mongoose = require('mongoose')
+const { JEWELLERY_MATERIALS } = require('../utils/catalogTaxonomy')
 
 const variantSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 100 },
@@ -80,6 +81,7 @@ const productSchema = new mongoose.Schema({
   compareAtPrice: { type: Number, min: 0 },
   sku: { type: String, trim: true, uppercase: true, maxlength: 64, default: '' },
   size: { type: String, trim: true, maxlength: 80, default: '' },
+  jewelleryMaterials: { type: [{ type: String, enum: JEWELLERY_MATERIALS }], default: undefined },
   productType: { type: String, trim: true, maxlength: 100, default: '' },
   countryOfOrigin: { type: String, trim: true, maxlength: 100, default: '' },
   barcode: { type: String, trim: true, maxlength: 64, default: '' },
@@ -93,7 +95,7 @@ const productSchema = new mongoose.Schema({
     enum: [
       'Skincare', 'Haircare', 'Makeup', 'Nails', 'Lashes',
       'Body Care', 'Body Liquid', 'Fragrance', 'Scented Candles',
-      'Tools & Accessories'
+      'Tools & Accessories', 'Jewellery'
     ]
   },
   image: { type: String, required: true },
