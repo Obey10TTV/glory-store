@@ -153,6 +153,7 @@ router.put('/users/:id/makeadmin', protect, superAdmin, async (req, res) => {
     if (!user) {
       return res.status(404).json({ message: 'User not found' })
     }
+    if (user.verificationReviewerAccount) return res.status(409).json({ message: 'Use a separate account for global administration.' })
     user.isAdmin = true
     await user.save()
     await recordAudit(req, {
@@ -172,6 +173,7 @@ router.put('/users/:id/makeseller', protect, admin, async (req, res) => {
     if (!user) {
       return res.status(404).json({ message: 'User not found' })
     }
+    if (user.verificationReviewerAccount) return res.status(409).json({ message: 'Use a separate seller account.' })
     user.isSeller = true
     await user.save()
     await recordAudit(req, {
@@ -395,6 +397,7 @@ router.put('/users/:id/seller-status', protect, admin, async (req, res) => {
       return res.status(404).json({ message: 'User not found' })
     }
 
+    if (user.verificationReviewerAccount) return res.status(409).json({ message: 'Use a separate seller account.' })
     if (verificationStatus === 'verified') {
       if (!hasVerifiedSellerIdentity(user.sellerProfile)) {
         return res.status(400).json({

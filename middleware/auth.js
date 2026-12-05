@@ -6,6 +6,20 @@ const { getMarketplaceConfig } = require('../services/marketplaceService')
 const { getJwtVerificationOptions } = require('../utils/runtimeSecurity')
 const { hasApprovedSellerProfile } = require('../utils/sellerVerification')
 
+const reviewerSessionRoutes = new Set([
+  'GET /profile',
+  'GET /sessions',
+  'DELETE /sessions',
+  'DELETE /sessions/:sessionId',
+  'POST /2fa/enable/start',
+  'POST /2fa/enable/confirm',
+  'POST /2fa/recovery/start',
+  'POST /2fa/recovery/confirm'
+])
+
+const isReviewerSessionRoute = req => req.baseUrl === '/api/admin/verification'
+  || (req.baseUrl === '/api/users' && reviewerSessionRoutes.has(`${req.method} ${req.route?.path}`))
+
 // Protect any route - must be logged in
 const protect = async (req, res, next) => {
   const cookieToken = req.cookies?.[ACCESS_COOKIE]
@@ -37,6 +51,9 @@ const protect = async (req, res, next) => {
       }
       req.authSessionId = decoded.sessionId
       req.authSession = activeSession
+      if (req.user.verificationReviewerAccount && !isReviewerSessionRoute(req)) {
+        return res.status(403).json({ message: 'This account is restricted to the verification workspace.' })
+      }
       next()
     } catch (error) {
       return res.status(401).json({ message: 'Not authorized, token failed' })
@@ -47,7 +64,8 @@ const protect = async (req, res, next) => {
 }
 
 const hasAdminAccess = (req) => Boolean(
-  req.user?.isAdmin && req.user.twoFactor?.enabled && req.authSession?.mfaVerified === true
+  req.user?.isAdmin && !req.user.verificationReviewerAccount
+  && req.user.twoFactor?.enabled && req.authSession?.mfaVerified === true
 )
 
 // Admin only

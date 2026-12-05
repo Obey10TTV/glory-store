@@ -10,6 +10,7 @@ const auditLogSchema = new mongoose.Schema({
   },
   entityId: { type: String, required: true, trim: true, maxlength: 100, index: true },
   summary: { type: String, required: true, trim: true, maxlength: 500 },
+  marketCode: { type: String, enum: ['GB', 'US', 'CA'] },
   requestId: { type: String, trim: true, maxlength: 100, default: '' }
 }, { timestamps: true })
 

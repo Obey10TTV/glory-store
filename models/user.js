@@ -148,6 +148,11 @@ const userSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  verificationReviewerAccount: {
+    type: Boolean,
+    default: false,
+    immutable: true
+  },
   isSuperAdmin: {
     type: Boolean,
     default: false,
@@ -451,6 +456,8 @@ const removeSensitiveFields = (ret) => {
   }
   return ret
 }
+
+userSchema.index({ isSeller: 1, 'sellerProfile.marketCode': 1, 'sellerProfile.verificationStatus': 1, 'sellerProfile.submittedAt': -1, _id: -1 })
 
 userSchema.set('toJSON', {
   transform: (doc, ret) => removeSensitiveFields(ret)
