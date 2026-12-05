@@ -188,6 +188,8 @@ const userSchema = new mongoose.Schema({
     },
     storefrontPublished: { type: Boolean, default: false },
     storefrontTheme: { type: String, enum: ['rose', 'ivory', 'plum'], default: 'rose' },
+    storefrontImageUrl: { type: String, trim: true, maxlength: 600, default: '' },
+    ukTaxNumberCiphertext: { type: String, select: false },
     bio: {
       type: String,
       trim: true,
@@ -435,6 +437,7 @@ const removeSensitiveFields = (ret) => {
     })
   }
   if (ret.sellerProfile) {
+    delete ret.sellerProfile.ukTaxNumberCiphertext
     delete ret.sellerProfile.stripeAccountId
     delete ret.sellerProfile.activationCheckoutExpiresAt
     delete ret.sellerProfile.activationPaymentReference

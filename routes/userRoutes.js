@@ -39,7 +39,9 @@ const { getGoogleAuthOptions, verifyGoogleCredential } = require('../utils/googl
 const { sendOtpEmail } = require('../utils/email')
 const { logger, sanitizeErrorMessage } = require('../middleware/logger')
 const { recordAudit } = require('../utils/audit')
-const { getRequiredSellerDocumentTypes, hasVerifiedSellerIdentity } = require('../utils/sellerVerification')
+const { getRequiredSellerDocumentTypes, hasVerifiedSellerIdentity, hasApprovedSellerProfile } = require('../utils/sellerVerification')
+const { canCustomizeStorefront, verifiedMediaUrl } = require('../utils/sellerMedia')
+const { taxEncryptionKey, normalizeNationalInsuranceNumber, encryptNationalInsuranceNumber } = require('../utils/ukSellerTax')
 const {
   getMarketplaceConfig,
   normalizeMarketCode,
@@ -885,6 +887,51 @@ router.post('/seller/setup', protect, authLimiter, async (req, res) => {
   }
 })
 
+router.route('/seller/uk-tax-number')
+  .all(protect, (req, res, next) => {
+    res.set('Cache-Control', 'private, no-store')
+    const { sellerProfile } = req.user
+    if (!req.user.isSeller || req.user.isEmailVerified === false || sellerProfile?.marketCode !== 'GB'
+      || sellerProfile?.businessType === 'registered_business' || !hasVerifiedSellerIdentity(sellerProfile)
+      || !req.user.twoFactor?.enabled || req.authSession?.mfaVerified !== true) {
+      return res.status(403).json({ message: 'This field is for individual UK sellers signed in with two-factor authentication after the photo ID check.' })
+    }
+    return next()
+  })
+  .get(async (req, res) => {
+    try {
+      const saved = await User.exists({ _id: req.user._id, 'sellerProfile.ukTaxNumberCiphertext': { $exists: true } })
+      return res.json({ enabled: Boolean(taxEncryptionKey()), saved: Boolean(saved) })
+    } catch {
+      return res.status(503).json({ message: 'Tax details are temporarily unavailable.' })
+    }
+  })
+  .put(authLimiter, async (req, res) => {
+    const key = taxEncryptionKey()
+    if (!key) return res.status(503).json({ message: 'Glory is not collecting National Insurance numbers yet.' })
+    const number = normalizeNationalInsuranceNumber(req.body.nationalInsuranceNumber)
+    if (!number) return res.status(400).json({ message: 'Enter two letters, six digits and a final letter from A to D.' })
+    try {
+      const { sellerProfile } = req.user
+      const saved = await User.updateOne({
+        _id: req.user._id,
+        isSeller: true,
+        isEmailVerified: { $ne: false },
+        'twoFactor.enabled': true,
+        'authSessions.sessionId': req.authSessionId,
+        'sellerProfile.marketCode': 'GB',
+        'sellerProfile.businessType': { $ne: 'registered_business' },
+        'sellerProfile.identityVerification.status': sellerProfile.identityVerification?.status
+      }, {
+        $set: { 'sellerProfile.ukTaxNumberCiphertext': encryptNationalInsuranceNumber(number, req.user._id, key) }
+      })
+      if (!saved.matchedCount) return res.status(409).json({ message: 'Your account changed. Sign in again and retry.' })
+      return res.json({ enabled: true, saved: true })
+    } catch {
+      return res.status(503).json({ message: 'Your National Insurance number could not be saved.' })
+    }
+  })
+
 // UPDATE SELLER PROFILE
 router.put('/seller-profile', protect, validateSellerProfile, handleValidationErrors, async (req, res) => {
   try {
@@ -932,6 +979,19 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
     const requestedMarketCode = Object.prototype.hasOwnProperty.call(req.body, 'marketCode')
       ? normalizeMarketCode(req.body.marketCode, currentMarketCode)
       : currentMarketCode
+    if (Object.hasOwn(req.body, 'storefrontImage')) {
+      if (req.body.storefrontImage === null) {
+        user.sellerProfile.storefrontImageUrl = ''
+      } else {
+        if (!hasApprovedSellerProfile(user.sellerProfile) || !user.twoFactor?.enabled || req.authSession?.mfaVerified !== true
+          || requestedMarketCode !== currentMarketCode || !await canCustomizeStorefront(user, currentMarketCode)) {
+          return res.status(403).json({ message: 'Sign in with two-factor authentication and use a paid plan or booked ad to change the storefront banner.' })
+        }
+        const url = verifiedMediaUrl(user._id, 'storefront', { ...req.body.storefrontImage, mediaType: 'image' })
+        if (!url) return res.status(400).json({ message: 'Upload the storefront banner through Glory.' })
+        user.sellerProfile.storefrontImageUrl = url
+      }
+    }
     if (requestedMarketCode !== currentMarketCode
       && user.sellerProfile.activationStatus === 'pending'
       && (!user.sellerProfile.activationCheckoutExpiresAt || user.sellerProfile.activationCheckoutExpiresAt > new Date())) {

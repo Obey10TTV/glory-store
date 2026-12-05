@@ -24,6 +24,8 @@ const {
   prepareProductImageProcessing
 } = require('../utils/productImageProcessing')
 const { removePlainProductBackground } = require('../utils/plainProductBackground')
+const { canCustomizeStorefront, signMedia } = require('../utils/sellerMedia')
+const { normalizeMarketCode } = require('../services/marketplaceService')
 
 // Configure Cloudinary
 cloudinary.config({
@@ -47,6 +49,7 @@ const upload = createUpload(5, IMAGE_TYPES, 'Only JPG, PNG or WebP images are al
 const sellerDocumentUpload = createUpload(8, DOCUMENT_TYPES, 'Only PDF, JPG, PNG or WebP documents are allowed')
 const promotionMediaUpload = createUpload(25, VIDEO_TYPES, 'Use an MP4 or WebM campaign video')
 const heroCreativeUpload = createUpload(25, CREATIVE_TYPES, 'Use a JPG, PNG, WebP, MP4 or WebM campaign creative')
+const bannerUpload = createUpload(5, IMAGE_TYPES, 'Use a JPG, PNG or WebP image.')
 
 const MAX_IN_FLIGHT_UPLOADS = 2
 let uploadsInFlight = 0
@@ -339,6 +342,7 @@ router.post('/promotion-media', protect, verifiedSeller, runUpload(promotionMedi
       message: 'Campaign media uploaded for review',
       url: uploaded.secure_url,
       mediaType: 'video',
+      receipt: signMedia(req.user._id, 'homepage_video', uploaded.secure_url, 'video'),
       durationSeconds: Number(uploaded.duration)
     })
   } catch (error) {
@@ -376,12 +380,39 @@ router.post('/promotion-hero-media', protect, verifiedSeller, runUpload(heroCrea
       message: 'Hero campaign creative uploaded for review',
       url: uploaded.secure_url,
       mediaType: isVideo ? 'video' : 'image',
+      receipt: signMedia(req.user._id, 'homepage_hero', uploaded.secure_url, isVideo ? 'video' : 'image'),
       durationSeconds: isVideo ? Number(uploaded.duration) : 0,
       presentation: { width: 1672, height: 940, aspectRatio: '16:9' },
       moderation: 'Manual Trust & Safety review is required before this creative can be approved.'
     })
   } catch (error) {
     respondToUploadError(res, error, 'Hero campaign media could not be uploaded')
+  }
+}))
+
+router.post('/seller-banner/:scope', protect, verifiedSeller, runUpload(bannerUpload.single('media'), async (req, res) => {
+  try {
+    const scope = req.params.scope
+    if (!['storefront', 'homepage_featured'].includes(scope)) return res.sendStatus(404)
+    if (scope === 'storefront' && !await canCustomizeStorefront(req.user, normalizeMarketCode(req.user.sellerProfile.marketCode, 'GB'))) {
+      return res.status(403).json({ message: 'A paid seller plan or a booked ad unlocks storefront banner uploads.' })
+    }
+    if (!req.file) return res.status(400).json({ message: 'Choose an image to upload.' })
+
+    const buffer = await normalizeImage(req.file)
+    const frame = scope === 'storefront' ? { width: 1600, height: 1000 } : { width: 1440, height: 810 }
+    const uploaded = await uploadBuffer(buffer, {
+      folder: `glory-store/promotions/${scope}/${req.user._id}`,
+      resource_type: 'image',
+      transformation: [{ ...frame, crop: 'fill', gravity: 'center' }]
+    })
+    res.status(201).json({
+      url: uploaded.secure_url,
+      mediaType: 'image',
+      receipt: signMedia(req.user._id, scope, uploaded.secure_url, 'image')
+    })
+  } catch (error) {
+    respondToUploadError(res, error, 'The image could not be uploaded')
   }
 }))
 

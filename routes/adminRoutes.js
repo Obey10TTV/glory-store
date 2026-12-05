@@ -20,6 +20,7 @@ const { hasOpenFraudCase } = require('../services/fraudCaseService')
 const { isCosmeticsCategory } = require('../utils/catalogTaxonomy')
 const { getRequiredSellerDocumentTypes, hasVerifiedSellerIdentity } = require('../utils/sellerVerification')
 const { buildEagerTransformations, buildImageProcessingRecord } = require('../utils/productImageProcessing')
+const { paidCampaignWindow } = require('../utils/sellerMedia')
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -703,9 +704,39 @@ router.put('/promotions/:id/creative-review', protect, admin, async (req, res) =
     }
     if (note.length > 300) return res.status(400).json({ message: 'Review note must be 300 characters or less.' })
 
+    if (typeof req.body.replacementUrl === 'string' && req.body.replacementUrl) {
+      const match = {
+        _id: req.params.id,
+        ...paidCampaignWindow(),
+        'creativeReplacement.url': req.body.replacementUrl
+      }
+      const pending = await Promotion.findOne(match)
+      if (!pending) return res.status(409).json({ message: 'That replacement changed or the campaign ended. Refresh to review again.' })
+      const approved = decision === 'approved'
+      const changes = approved ? {
+        creativeMediaUrl: pending.creativeReplacement.url,
+        creativeType: pending.creativeReplacement.mediaType,
+        creativeSafetyDeclared: true,
+        creativeReviewStatus: 'approved',
+        creativeSafetyReviewedAt: new Date(),
+        creativeSafetyReviewedBy: req.user._id,
+        creativeReplacementFeedback: ''
+      } : { creativeReplacementFeedback: note || 'The replacement was declined. Your previous creative remains in place.' }
+      const updated = await Promotion.findOneAndUpdate({
+        ...match, endsAt: { $gt: new Date() }
+      }, { $set: changes, $unset: { creativeReplacement: 1 } }, { new: true })
+      if (!updated) return res.status(409).json({ message: 'That replacement changed or the campaign ended.' })
+      await recordAudit(req, {
+        action: `campaign_replacement_${decision}`,
+        entityType: 'promotion',
+        entityId: String(updated._id),
+        summary: `Campaign image or video replacement ${decision}`
+      })
+      return res.json({ message: approved ? 'Replacement approved.' : 'Replacement rejected.', promotion: updated })
+    }
+
     const promotion = await Promotion.findOne({
       _id: req.params.id,
-      placement: { $in: ['homepage_video', 'homepage_hero'] },
       status: 'pending_review',
       creativeReviewStatus: 'pending'
     })

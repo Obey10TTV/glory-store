@@ -1,4 +1,5 @@
 const express = require('express')
+const { canCustomizeStorefront } = require('../utils/sellerMedia')
 const User = require('../models/user')
 const { protect, seller } = require('../middleware/auth')
 const { getSellerCommerceStatus } = require('../services/stripeMarketplaceService')
@@ -75,7 +76,8 @@ router.get('/seller/status', protect, seller, async (req, res) => {
       paymentMethods: marketplace.paymentMethods,
       sellerAcceptedPaymentMethods: marketplace.sellerAcceptedPaymentMethods,
       sellerPlans: getSellerPlans(marketCode).map(publicSellerPlan),
-      promotionPlans: getPromotionPlans(marketCode).map(publicPromotionPlan)
+      promotionPlans: getPromotionPlans(marketCode).map(publicPromotionPlan),
+      storefrontImageEnabled: await canCustomizeStorefront(user, marketCode)
     })
   } catch (error) {
     res.status(500).json({ message: 'Unable to load regional seller services.' })

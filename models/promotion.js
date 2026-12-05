@@ -35,6 +35,12 @@ const promotionSchema = new mongoose.Schema({
   creativeHeadline: { type: String, trim: true, maxlength: 100, default: '' },
   creativeCopy: { type: String, trim: true, maxlength: 220, default: '' },
   creativeMediaUrl: { type: String, trim: true, maxlength: 600, default: '' },
+  creativeReplacement: {
+    url: { type: String, trim: true, maxlength: 600 },
+    mediaType: { type: String, enum: ['image', 'video'] },
+    submittedAt: Date
+  },
+  creativeReplacementFeedback: { type: String, trim: true, maxlength: 300, default: '' },
   creativeCtaLabel: { type: String, trim: true, maxlength: 40, default: 'View product' },
   creativeSafetyDeclared: { type: Boolean, default: false },
   creativeSafetyReviewedAt: Date,

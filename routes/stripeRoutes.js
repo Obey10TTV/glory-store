@@ -850,7 +850,7 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
     }
 
     const schedule = { startDate: req.body.startDate, termsVersion: req.body.termsVersion, price: promotionPrice }
-    if (plan.requiresCreative) {
+    if (plan.requiresCreative || req.body.promotionId) {
       const draft = await Promotion.findOne({
         _id: req.body.promotionId,
         seller: req.user._id,
@@ -861,7 +861,7 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
         creativeReviewStatus: 'approved'
       })
       if (!draft) {
-        return res.status(409).json({ message: 'This video campaign must be approved before payment.' })
+        return res.status(409).json({ message: 'This campaign creative must be approved before payment.' })
       }
       promotion = await reserveApprovedPromotion(draft._id, schedule)
     } else {

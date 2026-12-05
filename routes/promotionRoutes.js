@@ -5,6 +5,7 @@ const { withoutStockProductImages } = require('../utils/productImageProcessing')
 const Promotion = require('../models/promotion')
 const Product = require('../models/product')
 const AuditLog = require('../models/auditLog')
+const { paidCampaignWindow, verifiedMediaUrl } = require('../utils/sellerMedia')
 const { protect, seller, verifiedSeller } = require('../middleware/auth')
 const { validatePromotionCheckout, handleValidationErrors } = require('../middleware/security')
 const {
@@ -100,7 +101,7 @@ router.get('/homepage', async (req, res) => {
         label: 'Sponsored',
         endsAt: promotion.endsAt,
         tier: getPromotionTier(promotion.placement, promotion.planCode),
-        creative: promotion.placement === 'homepage_featured' ? null : publicCreative(promotion),
+        creative: promotion.creativeReviewStatus === 'approved' && promotion.creativeMediaUrl ? publicCreative(promotion) : null,
         listing: withoutStockProductImages(promotion.listing)
       }))
 
@@ -130,7 +131,7 @@ router.get('/storefront/:sellerId', async (req, res) => {
     const now = new Date()
     const [firstProduct, total, products, campaigns] = await Promise.all([
       Product.findOne(filter).select('brand seller')
-        .populate('seller', 'sellerProfile.storeName sellerProfile.brandName sellerProfile.storefrontTheme sellerProfile.storefrontPublished').lean(),
+        .populate('seller', 'sellerProfile.storeName sellerProfile.brandName sellerProfile.storefrontTheme sellerProfile.storefrontPublished sellerProfile.storefrontImageUrl').lean(),
       Product.countDocuments(filter),
       Product.find(filter).select(storefrontProductFields).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit),
       Promotion.find({
@@ -148,12 +149,13 @@ router.get('/storefront/:sellerId', async (req, res) => {
 
     const profile = firstProduct.seller.sellerProfile
     if (!profile?.storefrontPublished && !campaigns.some(item => item.listing)) return res.status(404).json(missing)
-    const campaign = campaigns.find(item => item.listing && item.creativeMediaUrl)
+    const campaign = campaigns.find(item => item.listing && item.placement !== 'homepage_featured' && item.creativeMediaUrl)
     return res.json({
       store: {
         name: profile?.storeName || profile?.brandName || firstProduct.brand,
         marketCode,
         ...(profile?.storefrontTheme && { theme: profile.storefrontTheme }),
+        ...(profile?.storefrontImageUrl && { imageUrl: profile.storefrontImageUrl }),
         ...(campaign && {
           promotion: {
             placement: campaign.placement,
@@ -222,7 +224,7 @@ const submitCreativeDraft = async (req, res) => {
   try {
     const marketCode = normalizeMarketCode(req.user.sellerProfile?.marketCode, 'GB')
     const plan = getPromotionPlan(req.body.planCode, marketCode)
-    if (!plan || !['homepage_video', 'homepage_hero'].includes(plan.placement)) {
+    if (!plan) {
       return res.status(400).json({ message: 'Choose an available creative homepage campaign.' })
     }
 
@@ -255,6 +257,10 @@ const submitCreativeDraft = async (req, res) => {
     }
     if (plan.placement === 'homepage_video' && creativeType !== 'video') {
       return res.status(400).json({ message: 'Homepage Video campaigns require a video creative.' })
+    }
+    if (plan.placement === 'homepage_featured' && (creativeType !== 'image'
+      || !verifiedMediaUrl(req.user._id, plan.placement, { url: mediaUrl, mediaType: creativeType, receipt: req.body.creativeReceipt }))) {
+      return res.status(400).json({ message: 'Upload an image for the sponsored card through Glory.' })
     }
     if (req.body.creativeSafetyDeclaration !== true) {
       return res.status(400).json({ message: 'Confirm that your creative contains no nudity, illegal content, prohibited claims or deceptive material.' })
@@ -327,5 +333,38 @@ const submitCreativeDraft = async (req, res) => {
 
 router.post('/video-drafts', protect, verifiedSeller, validatePromotionCheckout, handleValidationErrors, submitCreativeDraft)
 router.post('/creative-drafts', protect, verifiedSeller, validatePromotionCheckout, handleValidationErrors, submitCreativeDraft)
+
+router.put('/:id/creative', protect, verifiedSeller, async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.id)) return res.sendStatus(404)
+    if (req.body.safetyDeclaration !== true) return res.status(400).json({ message: 'Confirm that the replacement meets the advertising terms.' })
+    const match = {
+      _id: req.params.id,
+      seller: req.user._id,
+      marketCode: normalizeMarketCode(req.user.sellerProfile.marketCode, 'GB'),
+      ...paidCampaignWindow()
+    }
+    const campaign = await Promotion.findOne(match).select('placement')
+    if (!campaign) return res.status(404).json({ message: 'This paid campaign is unavailable or has ended.' })
+    const { mediaType } = req.body
+    if ((campaign.placement === 'homepage_featured' && mediaType !== 'image')
+      || (campaign.placement === 'homepage_video' && mediaType !== 'video')) {
+      return res.status(400).json({ message: 'Choose the media format for this campaign.' })
+    }
+    const url = verifiedMediaUrl(req.user._id, campaign.placement, req.body)
+    if (!url) return res.status(400).json({ message: 'Upload the replacement through Glory.' })
+
+    const updated = await Promotion.findOneAndUpdate({
+      ...match, endsAt: { $gt: new Date() }, 'creativeReplacement.url': { $exists: false }
+    }, {
+      $set: { creativeReplacement: { url, mediaType, submittedAt: new Date() } },
+      $unset: { creativeReplacementFeedback: 1 }
+    })
+    if (!updated) return res.status(409).json({ message: 'A replacement is already in review or this campaign has ended.' })
+    return res.json({ message: 'Replacement submitted. Your existing ad stays in place during review.' })
+  } catch {
+    return res.status(503).json({ message: 'Could not submit the replacement. Try again shortly.' })
+  }
+})
 
 module.exports = router
