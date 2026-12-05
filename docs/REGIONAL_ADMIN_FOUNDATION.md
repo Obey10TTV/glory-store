@@ -2,7 +2,7 @@
 
 ## Scope of the first release candidate
 
-The verification workspace is a read-only summary of submitted seller verification records. A reviewer uses a dedicated account marked `verificationReviewerAccount`, verifies their email, and signs in with the existing MFA flow. The workspace requires a separate, unexpired, unrevoked `AdminMarketGrant` for each market. Grant authors cannot approve their own access. Registration and the existing admin role buttons cannot create reviewer accounts or grants.
+The verification workspace is a read-only summary of submitted seller verification records. A reviewer uses a dedicated account marked `verificationReviewerAccount`, verifies their email, and signs in with the existing MFA flow. The workspace requires a separate, unexpired, unrevoked `AdminMarketGrant` for each market. Grant authors cannot approve their own access. Registration creates ordinary accounts. An MFA-authenticated Super Admin can convert an eligible dedicated account and issue or revoke each grant from Admin Dashboard → Manage admin access. The first assignment clears prior sign-in sessions.
 
 Reviewers can see brand, market, verification status, and submission time. Unsubmitted drafts, contact details, evidence, and notes are excluded. The dedicated account cannot access legacy admin routes, exports, or seller and buyer APIs. The API scopes both queue and detail queries by market and records access before returning seller data. Global administration retains its existing access model pending a separate migration.
 
@@ -19,4 +19,4 @@ Revoke reviewer grants and sessions before rolling either application back to a 
 
 ## Before real reviewer access
 
-The privileged sign-in flow still uses the existing MFA factor. Passkeys or managed privileged identity, invitation provisioning, review and approval for role changes, and migration of legacy global permissions remain Phase 1 work. Evidence downloads and verification decisions require the case-assignment and evidence controls in the subsequent phase.
+The privileged sign-in flow still uses the existing MFA factor. Passkeys or managed privileged identity, staff invitations and migration of older global permissions remain follow-up work. Evidence downloads and verification decisions require the case-assignment and evidence controls in the subsequent phase.
