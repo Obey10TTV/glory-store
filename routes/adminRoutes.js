@@ -18,7 +18,7 @@ const { sendOrderStatusEmail } = require('../utils/email')
 const { recordAudit } = require('../utils/audit')
 const { hasOpenFraudCase } = require('../services/fraudCaseService')
 const { isCosmeticsCategory } = require('../utils/catalogTaxonomy')
-const { getRequiredSellerDocumentTypes, hasVerifiedSellerIdentity } = require('../utils/sellerVerification')
+const { getRequiredSellerDocumentTypes, getSellerReviewEvidence, hasVerifiedSellerIdentity, canCompleteSellerReview, completeSellerReview } = require('../utils/sellerVerification')
 const { buildEagerTransformations, buildImageProcessingRecord } = require('../utils/productImageProcessing')
 const { paidCampaignWindow } = require('../utils/sellerMedia')
 
@@ -390,7 +390,7 @@ router.put('/users/:id/seller-status', protect, admin, async (req, res) => {
       return res.status(400).json({ message: 'Verification note must be 500 characters or less' })
     }
 
-    const user = await User.findById(req.params.id).select('-password -emailVerification -twoFactor')
+    const user = await User.findById(req.params.id).select('-password -emailVerification')
     if (!user) {
       return res.status(404).json({ message: 'User not found' })
     }
@@ -401,21 +401,16 @@ router.put('/users/:id/seller-status', protect, admin, async (req, res) => {
           message: 'Complete the hosted identity check before approving this seller.'
         })
       }
-      const requiredTypes = getRequiredSellerDocumentTypes(user.sellerProfile)
-      const approvedTypes = new Set(
-        (user.sellerProfile.documents || [])
-          .filter(document => document.status === 'approved')
-          .map(document => document.type)
-      )
-      const missing = requiredTypes.filter(type => !approvedTypes.has(type))
-      if (missing.length) {
-        return res.status(400).json({
-          message: `Approve all required documents first: ${missing.join(', ')}`
-        })
+      const evidence = getSellerReviewEvidence(user.sellerProfile)
+      if (evidence.unapproved.length || evidence.rejected.length) {
+        return res.status(400).json({ message: 'Approve all required documents before verifying this seller.' })
       }
-      user.$where = { ...user.$where, 'sellerProfile.marketCode': user.sellerProfile.marketCode }
+      if (!canCompleteSellerReview(user, evidence)) {
+        return res.status(400).json({ message: 'The seller must complete account security, store details, and submit their application for review.' })
+      }
     }
 
+    user.$where = { updatedAt: user.updatedAt }
     user.isSeller = true
     user.sellerProfile.verificationStatus = verificationStatus
     user.sellerProfile.verificationNote = verificationStatus === 'rejected' ? verificationNote : ''
@@ -437,8 +432,11 @@ router.put('/users/:id/seller-status', protect, admin, async (req, res) => {
       entityId: user._id.toString(),
       summary: `${user.email} marked ${verificationStatus}${verificationNote ? `: ${verificationNote}` : ''}`
     })
-    res.json(updatedUser.toObject())
+    res.json(updatedUser.toJSON())
   } catch (error) {
+    if (['DocumentNotFoundError', 'VersionError'].includes(error.name)) {
+      return res.status(409).json({ message: 'The application changed during review. Refresh and try again.' })
+    }
     res.status(500).json({ message: error.message })
   }
 })
@@ -497,6 +495,10 @@ router.put('/users/:id/documents/:documentId', protect, admin, async (req, res) 
     const document = user?.sellerProfile?.documents?.id(req.params.documentId)
     if (!document) return res.status(404).json({ message: 'Verification document not found' })
 
+    if (document.status === 'rejected' && status === 'approved') {
+      return res.status(409).json({ message: 'The seller needs to upload a replacement for this rejected document.' })
+    }
+    user.$where = { updatedAt: user.updatedAt }
     if (document.type === 'address' && status === 'approved') {
       if (req.body.confirmedMarketCode !== user.sellerProfile.marketCode) {
         return res.status(400).json({ message: 'Confirm that the address evidence matches the seller’s current marketplace country.' })
@@ -507,9 +509,14 @@ router.put('/users/:id/documents/:documentId', protect, admin, async (req, res) 
     document.note = note
     document.reviewedAt = new Date()
     document.reviewedBy = req.user._id
-    user.sellerProfile.verificationStatus = status === 'rejected'
-      ? 'rejected'
-      : user.sellerProfile.submittedAt ? 'pending' : 'incomplete'
+    const requiredDocument = getRequiredSellerDocumentTypes(user.sellerProfile).includes(document.type)
+    if (status === 'rejected' && (requiredDocument || (document.type === 'identity' && !hasVerifiedSellerIdentity(user.sellerProfile)))) {
+      user.sellerProfile.verificationStatus = 'rejected'
+      user.sellerProfile.verificationNote = ''
+      user.sellerProfile.reviewedAt = document.reviewedAt
+    }
+    const verified = canCompleteSellerReview(user)
+    if (verified) completeSellerReview(user.sellerProfile, req.user._id)
     user.sellerProfile.auditTrail.push({
       action: `document_${status}`,
       note: `${document.type}${note ? `: ${note}` : ''}`,
@@ -522,8 +529,17 @@ router.put('/users/:id/documents/:documentId', protect, admin, async (req, res) 
       entityId: document._id.toString(),
       summary: `${document.type} document for ${user.email} marked ${status}${note ? `: ${note}` : ''}`
     })
-    res.json(user.toObject())
+    if (verified) await recordAudit(req, {
+      action: 'seller_verified',
+      entityType: 'seller',
+      entityId: user._id.toString(),
+      summary: 'Seller verified after required evidence approval.'
+    })
+    res.json(user.toJSON())
   } catch (error) {
+    if (['DocumentNotFoundError', 'VersionError'].includes(error.name)) {
+      return res.status(409).json({ message: 'The application changed during review. Refresh and try again.' })
+    }
     res.status(500).json({ message: error.message })
   }
 })

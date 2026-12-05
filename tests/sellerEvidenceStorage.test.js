@@ -12,18 +12,29 @@ test('seller evidence is validated, stored privately, and downloadable only by a
     isSeller: true,
     isEmailVerified: true,
     twoFactor: { enabled: true },
-    sellerProfile: { identityVerification: { status: 'verified' } },
+    sellerProfile: {
+      brandName: 'Example Beauty', storeName: 'Example Beauty', businessEmail: 'seller@example.com',
+      phone: '+44 7700 900000', city: 'London', province: 'London', marketCode: 'GB',
+      taxStatus: 'not_registered',
+      identityVerification: { status: 'verified' },
+      documents: [{ type: 'business', kind: 'company_registration', publicId: 'example-business', status: 'approved' }],
+    },
   })
   t.mock.method(auth, 'protect', (req, res, next) => {
     const role = req.get('test-role')
-    req.user = role === 'seller' ? seller : { isAdmin: true, twoFactor: { enabled: true } }
+    req.user = role === 'seller' ? seller : { _id: new User()._id, isAdmin: true, twoFactor: { enabled: true } }
     req.authSession = { mfaVerified: role !== 'admin-without-mfa' }
     next()
   })
-  t.mock.method(User, 'findById', async id => String(id) === String(seller._id) ? seller : null)
+  t.mock.method(User, 'findById', id => {
+    const result = Promise.resolve(String(id) === String(seller._id) ? seller : null)
+    result.select = () => result
+    return result
+  })
+  t.mock.method(require('../models/auditLog'), 'create', async () => {})
   const session = {}
   t.mock.method(User.db, 'transaction', async handler => handler(session))
-  t.mock.method(seller, 'save', async options => assert.equal(options.session, session))
+  t.mock.method(seller, 'save', async options => { if (options) assert.equal(options.session, session); return seller })
 
   const files = new Map()
   t.mock.method(SellerEvidenceFile.prototype, 'save', async function (options) {
@@ -48,6 +59,8 @@ test('seller evidence is validated, stored privately, and downloadable only by a
   })
 
   const app = express()
+  app.use(express.json())
+  app.use('/api/users', require('../routes/userRoutes'))
   app.use('/api/upload', require('../routes/uploadRoutes'))
   app.use('/api/admin', require('../routes/adminRoutes'))
   const server = app.listen(0, '127.0.0.1')
@@ -75,12 +88,48 @@ test('seller evidence is validated, stored privately, and downloadable only by a
   assert.equal(document.publicId, undefined)
   assert.equal(document.content, undefined)
   const firstFileId = [...files.keys()][0]
-  assert.equal((await upload(sample)).status, 201)
+  const documentsURL = `${base}/api/admin/users/${seller._id}/documents`
+  const write = (url, method, role, data) => fetch(url, {
+    method,
+    headers: { 'test-role': role, 'content-type': 'application/json' },
+    body: JSON.stringify(data)
+  })
+  const submit = () => write(`${base}/api/users/seller-profile`, 'PUT', 'seller', { submitForReview: true })
+  const reviewStatus = () => write(`${base}/api/users/seller-profile/review-status`, 'POST', 'seller', {})
+  const decide = (id, status) => write(`${documentsURL}/${id}`, 'PUT', 'admin', {
+    status, confirmedMarketCode: 'GB', note: status === 'rejected' ? 'Upload a recent address document.' : ''
+  })
+
+  assert.equal((await submit()).status, 200)
+  assert.equal((await (await reviewStatus()).json()).sellerProfile.verificationStatus, 'pending')
+  assert.equal((await decide(document._id, 'rejected')).status, 200)
+  assert.equal((await (await reviewStatus()).json()).sellerProfile.verificationStatus, 'rejected')
+  const prematureResubmission = await submit()
+  assert.equal(prematureResubmission.status, 400)
+  assert.match((await prematureResubmission.json()).message, /Replace the rejected/)
+  assert.equal((await decide(document._id, 'approved')).status, 409)
+
+  const replacement = await upload(sample)
+  assert.equal(replacement.status, 201)
+  const { document: newDocument } = await replacement.json()
+  assert.notEqual(newDocument._id, document._id)
+  assert.equal((await decide(document._id, 'approved')).status, 404)
+  assert.equal((await submit()).status, 200)
+  assert.equal((await (await reviewStatus()).json()).sellerProfile.verificationStatus, 'pending')
+
+  const approved = await decide(newDocument._id, 'approved')
+  assert.equal(approved.status, 200)
+  assert.equal((await approved.json()).sellerProfile.verificationStatus, 'verified')
+  assert.equal((await (await reviewStatus()).json()).sellerProfile.verificationStatus, 'verified')
+
+  // Sellers already stuck on the old pending state can reopen their completed review.
+  seller.sellerProfile.verificationStatus = 'pending'
+  assert.equal((await (await reviewStatus()).json()).sellerProfile.verificationStatus, 'verified')
   assert.equal(files.has(firstFileId), false)
   assert.equal(files.size, 1)
   assert.equal(uploadToCloudinary.mock.callCount(), 0)
 
-  const lookup = await fetch(`${base}/api/admin/users/${seller._id}/documents/${document._id}`, {
+  const lookup = await fetch(`${documentsURL}/${newDocument._id}`, {
     headers: { 'test-role': 'admin' },
   })
   assert.equal(lookup.status, 200)

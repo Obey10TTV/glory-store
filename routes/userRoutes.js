@@ -39,7 +39,7 @@ const { getGoogleAuthOptions, verifyGoogleCredential } = require('../utils/googl
 const { sendOtpEmail } = require('../utils/email')
 const { logger, sanitizeErrorMessage } = require('../middleware/logger')
 const { recordAudit } = require('../utils/audit')
-const { getRequiredSellerDocumentTypes, hasVerifiedSellerIdentity, hasApprovedSellerProfile } = require('../utils/sellerVerification')
+const { getSellerReviewEvidence, isSellerProfileComplete, hasVerifiedSellerIdentity, hasApprovedSellerProfile, canCompleteSellerReview, completeSellerReview } = require('../utils/sellerVerification')
 const { canCustomizeStorefront, verifiedMediaUrl } = require('../utils/sellerMedia')
 const { taxEncryptionKey, normalizeNationalInsuranceNumber, encryptNationalInsuranceNumber } = require('../utils/ukSellerTax')
 const {
@@ -210,12 +210,6 @@ const handleRouteError = (res, error) => {
       : error.message
   })
 }
-
-const requiredSellerProfileFields = ['brandName', 'storeName', 'businessEmail', 'phone', 'city', 'province']
-
-const isSellerProfileComplete = (sellerProfile = {}) => (
-  requiredSellerProfileFields.every((field) => String(sellerProfile[field] || '').trim().length > 0)
-)
 
 // CSRF BOOTSTRAP
 router.get('/csrf', (req, res) => {
@@ -933,6 +927,30 @@ router.route('/seller/uk-tax-number')
   })
 
 // UPDATE SELLER PROFILE
+// Finalize older submitted reviews that already have all required approvals.
+router.post('/seller-profile/review-status', protect, async (req, res, next) => {
+  try {
+    let user = await User.findById(req.user._id).select('-password')
+    if (!user?.isSeller) return res.status(403).json({ message: 'Seller account required.' })
+
+    if (canCompleteSellerReview(user)) {
+      user.$where = { updatedAt: user.updatedAt }
+      completeSellerReview(user.sellerProfile)
+      try {
+        await user.save()
+      } catch (error) {
+        if (!['DocumentNotFoundError', 'VersionError'].includes(error.name)) throw error
+        user = await User.findById(req.user._id).select('-password')
+        if (!user) return res.status(404).json({ message: 'User not found' })
+      }
+    }
+
+    return res.set('Cache-Control', 'private, no-store').json(getAuthPayload(user))
+  } catch (error) {
+    return next(error)
+  }
+})
+
 router.put('/seller-profile', protect, validateSellerProfile, handleValidationErrors, async (req, res) => {
   try {
     const user = await User.findById(req.user._id)
@@ -1070,14 +1088,17 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
         })
       }
 
-      const requiredDocumentTypes = getRequiredSellerDocumentTypes(user.sellerProfile)
-      const uploadedTypes = new Set((user.sellerProfile.documents || []).map(document => document.type))
-      const missingDocuments = requiredDocumentTypes.filter(type => !uploadedTypes.has(type))
-      if (missingDocuments.length) {
-        return res.status(400).json({
-          message: `Upload all required verification documents first: ${missingDocuments.join(', ')}`
-        })
+      const evidence = getSellerReviewEvidence(user.sellerProfile)
+      if (evidence.rejected.length) {
+        return res.status(400).json({ message: 'Replace the rejected verification documents before resubmitting.' })
       }
+      if (evidence.missing.length) {
+        return res.status(400).json({ message: `Upload all required verification documents first: ${evidence.missing.join(', ')}` })
+      }
+      if (user.sellerProfile.verificationStatus === 'rejected' && !evidence.hasReplacement) {
+        return res.status(400).json({ message: 'Upload new required evidence before resubmitting your application.' })
+      }
+      user.$where = { ...user.$where, updatedAt: user.updatedAt }
 
       if (user.sellerProfile.verificationStatus !== 'verified') {
         user.sellerProfile.verificationStatus = 'pending'
@@ -1102,6 +1123,9 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
     }
     res.json(getAuthPayload(updatedUser))
   } catch (error) {
+    if (['DocumentNotFoundError', 'VersionError'].includes(error.name)) {
+      return res.status(409).json({ message: 'The application changed. Check the current status and try again.' })
+    }
     res.status(500).json({ message: error.message })
   }
 })

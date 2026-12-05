@@ -9,6 +9,7 @@ const User = require('../models/user')
 const { SellerEvidenceFile, MAX_SELLER_EVIDENCE_BYTES, databaseEvidenceId } = require('../models/sellerEvidenceFile')
 const {
   SELLER_DOCUMENT_TYPES,
+  getRequiredSellerDocumentTypes,
   isValidSellerDocumentKind,
   hasVerifiedSellerIdentity
 } = require('../utils/sellerVerification')
@@ -242,6 +243,7 @@ router.post('/seller-document', protect, runUpload(sellerDocumentUpload.single('
     const previous = existing && { publicId: existing.publicId, resourceType: existing.resourceType }
     const previousDatabaseId = databaseEvidenceId(previous?.publicId)
     user.$where = {
+      updatedAt: user.updatedAt,
       'sellerProfile.documents': previous
         ? { $elemMatch: { _id: existing._id, publicId: previous.publicId } }
         : { $not: { $elemMatch: { type: documentType } } }
@@ -255,18 +257,18 @@ router.post('/seller-document', protect, runUpload(sellerDocumentUpload.single('
       mimeType
     }
     if (existing) {
-      existing.set({
-        ...documentFields,
-        status: 'pending',
-        note: '',
-        uploadedAt: new Date(),
-        reviewedAt: undefined,
-        reviewedBy: undefined
-      })
+      user.sellerProfile.documents.splice(user.sellerProfile.documents.indexOf(existing), 1, { type: documentType, ...documentFields })
     } else {
       user.sellerProfile.documents.push({ type: documentType, ...documentFields })
     }
-    user.sellerProfile.verificationStatus = 'incomplete'
+    if (getRequiredSellerDocumentTypes(user.sellerProfile).includes(documentType)) {
+      if (user.sellerProfile.verificationStatus === 'rejected') {
+        user.sellerProfile.reviewedAt ||= existing?.reviewedAt || user.sellerProfile.submittedAt || new Date(0)
+      } else {
+        user.sellerProfile.verificationStatus = 'incomplete'
+        user.sellerProfile.submittedAt = undefined
+      }
+    }
     user.sellerProfile.auditTrail.push({ action: 'document_uploaded', note: documentType, actor: user._id })
     try {
       await User.db.transaction(async session => {
