@@ -2,6 +2,7 @@ const User = require('../models/user')
 const Order = require('../models/order')
 const Product = require('../models/product')
 const Promotion = require('../models/promotion')
+const { SellerEvidenceFile } = require('../models/sellerEvidenceFile')
 const { hasOpenFraudCase } = require('./fraudCaseService')
 const { sendOtpEmail } = require('../utils/email')
 const { recordAudit } = require('../utils/audit')
@@ -114,6 +115,7 @@ const confirmAccountDeletion = async (req, res) => {
     const deleted = await User.deleteOne(match(), { session })
     if (!deleted.deletedCount) return { status: 400, message: invalidCode }
     if (current.isSeller) {
+      await SellerEvidenceFile.deleteMany({ seller: current._id }, { session })
       await Product.updateMany({ seller: current._id }, { $set: { planVisibilityStatus: 'paused' } }, { session })
       await Promotion.updateMany({ seller: current._id, status: { $in: ['pending_review', 'approved_for_payment'] } }, {
         $set: { status: 'cancelled' },

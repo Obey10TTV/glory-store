@@ -3,6 +3,7 @@ const PageView = require('../models/pageView')
 const mongoose = require('mongoose')
 const router = express.Router()
 const User = require('../models/user')
+const { SellerEvidenceFile, databaseEvidenceId } = require('../models/sellerEvidenceFile')
 const Product = require('../models/product')
 const Order = require('../models/order')
 const AuditLog = require('../models/auditLog')
@@ -446,6 +447,9 @@ router.get('/users/:id/documents/:documentId', protect, admin, async (req, res) 
     const user = await User.findById(req.params.id)
     const document = user?.sellerProfile?.documents?.id(req.params.documentId)
     if (!document) return res.status(404).json({ message: 'Verification document not found' })
+    if (databaseEvidenceId(document.publicId)) {
+      return res.set('Cache-Control', 'private, no-store').json({ url: `${req.baseUrl}${req.path}/file` })
+    }
 
     const format = document.resourceType === 'raw' && document.publicId.endsWith('.pdf')
       ? undefined
@@ -459,6 +463,23 @@ router.get('/users/:id/documents/:documentId', protect, admin, async (req, res) 
     res.json({ url, expiresIn: 300 })
   } catch (error) {
     res.status(500).json({ message: error.message })
+  }
+})
+
+router.get('/users/:id/documents/:documentId/file', protect, admin, async (req, res, next) => {
+  try {
+    const user = await User.findById(req.params.id)
+    const document = user?.sellerProfile?.documents?.id(req.params.documentId)
+    const fileId = databaseEvidenceId(document?.publicId)
+    const file = fileId && await SellerEvidenceFile.findOne({ _id: fileId, seller: user._id }).select('+content')
+    if (!file) return res.status(404).json({ message: 'Verification document not found' })
+
+    const extension = document.mimeType === 'application/pdf' ? 'pdf' : 'webp'
+    res.attachment(`seller-evidence.${extension}`)
+    res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' })
+    return res.send(file.content)
+  } catch (error) {
+    return next(error)
   }
 })
 

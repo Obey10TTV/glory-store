@@ -6,6 +6,7 @@ const { randomUUID } = require('node:crypto')
 const { protect, verifiedSeller } = require('../middleware/auth')
 const { logger } = require('../middleware/logger')
 const User = require('../models/user')
+const { SellerEvidenceFile, MAX_SELLER_EVIDENCE_BYTES, databaseEvidenceId } = require('../models/sellerEvidenceFile')
 const {
   SELLER_DOCUMENT_TYPES,
   isValidSellerDocumentKind,
@@ -228,20 +229,15 @@ router.post('/seller-document', protect, runUpload(sellerDocumentUpload.single('
     }
     phase = 'file validation'
     const { buffer, mimeType, resourceType, format } = await normalizeVerificationDocument(req.file)
-    phase = 'private storage'
-    const uploaded = await uploadBuffer(buffer, {
-      folder: `glory-store/private/seller-${req.user._id}`,
-      type: 'authenticated',
-      resource_type: resourceType,
-      ...(resourceType === 'raw' ? { public_id: `${randomUUID()}.pdf` } : {}),
-      overwrite: false,
-      use_filename: false,
-      unique_filename: true
-    })
+    if (buffer.length > MAX_SELLER_EVIDENCE_BYTES) {
+      return res.status(400).json({ message: 'This document is too large after processing. Upload a smaller PDF or image.' })
+    }
 
-    phase = 'document record'
+    phase = 'private storage'
+    const file = new SellerEvidenceFile({ seller: user._id, content: buffer })
     const existing = user.sellerProfile.documents.find(doc => doc.type === documentType)
     const previous = existing && { publicId: existing.publicId, resourceType: existing.resourceType }
+    const previousDatabaseId = databaseEvidenceId(previous?.publicId)
     user.$where = {
       'sellerProfile.documents': previous
         ? { $elemMatch: { _id: existing._id, publicId: previous.publicId } }
@@ -249,7 +245,7 @@ router.post('/seller-document', protect, runUpload(sellerDocumentUpload.single('
     }
     const documentFields = {
       kind: documentKind,
-      publicId: uploaded.public_id,
+      publicId: `mongo:${file._id}`,
       resourceType,
       format,
       originalName: safeOriginalName(req.file.originalname),
@@ -270,17 +266,20 @@ router.post('/seller-document', protect, runUpload(sellerDocumentUpload.single('
     user.sellerProfile.verificationStatus = 'incomplete'
     user.sellerProfile.auditTrail.push({ action: 'document_uploaded', note: documentType, actor: user._id })
     try {
-      await user.save()
+      await User.db.transaction(async session => {
+        await file.save({ session })
+        await user.save({ session })
+        if (previousDatabaseId) {
+          await SellerEvidenceFile.deleteOne({ _id: previousDatabaseId, seller: user._id }, { session })
+        }
+      })
     } catch (error) {
-      if (['DocumentNotFoundError', 'VersionError', 'ValidationError'].includes(error.name)) {
-        await destroyAsset(uploaded.public_id, resourceType, 'authenticated')
-      }
       if (['DocumentNotFoundError', 'VersionError'].includes(error.name)) {
         return res.status(409).json({ message: 'Your verification documents changed during upload. Please try again.' })
       }
       throw error
     }
-    if (previous) await destroyAsset(previous.publicId, previous.resourceType, 'authenticated')
+    if (previous && !previousDatabaseId) await destroyAsset(previous.publicId, previous.resourceType, 'authenticated')
 
     const savedDocument = user.sellerProfile.documents.find(doc => doc.type === documentType)
     res.status(201).json({

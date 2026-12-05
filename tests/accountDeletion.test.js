@@ -4,6 +4,7 @@ const User = require('../models/user')
 const Order = require('../models/order')
 const Product = require('../models/product')
 const Promotion = require('../models/promotion')
+const { SellerEvidenceFile } = require('../models/sellerEvidenceFile')
 const AuditLog = require('../models/auditLog')
 const ListingReport = require('../models/listingReport')
 const email = require('../utils/email')
@@ -56,6 +57,10 @@ test('deletion needs a fresh email code from the requesting session and removes 
   })
   const closeListings = t.mock.method(Product, 'updateMany', async () => ({}))
   const closeDrafts = t.mock.method(Promotion, 'updateMany', async () => ({}))
+  const deleteEvidence = t.mock.method(SellerEvidenceFile, 'deleteMany', async (filter, options) => {
+    assert.deepEqual(filter, { seller: account._id })
+    assert.equal(options.session, transaction)
+  })
   t.mock.method(User.db, 'transaction', handler => handler(transaction))
   t.mock.method(AuditLog, 'create', async () => ({}))
 
@@ -92,6 +97,7 @@ test('deletion needs a fresh email code from the requesting session and removes 
   assert.equal(deleted.mock.callCount(), 1)
   assert.equal(closeListings.mock.callCount(), 1)
   assert.equal(closeDrafts.mock.callCount(), 1)
+  assert.equal(deleteEvidence.mock.callCount(), 1)
 
   const replay = response()
   await confirmAccountDeletion({ ...req, body: { otp: code } }, replay)
