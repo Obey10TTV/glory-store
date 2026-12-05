@@ -18,12 +18,20 @@ test('copies launch products to both regional catalogues without creating seller
     assert.ok(!filter._id.$in.includes('6a1aec0cfab7706bebb46e30'))
     return { lean: async () => [source] }
   })
-  const bulk = t.mock.method(Product, 'bulkWrite', async () => {})
+  const bulk = t.mock.method(Product, 'bulkWrite', async operations => {
+    const backfill = operations.find(operation => operation.updateOne.filter.productType)
+    if (backfill) source.productType = backfill.updateOne.update.$set.productType
+  })
   const pause = t.mock.method(Product, 'updateMany', async () => {})
   await syncRegionalCatalogue()
   await syncRegionalCatalogue()
-  const [operations] = bulk.mock.calls[0].arguments
-  assert.deepEqual(operations, bulk.mock.calls[1].arguments[0])
+  assert.equal(bulk.mock.callCount(), 3)
+  const [backfill] = bulk.mock.calls[0].arguments
+  assert.equal(backfill.length, 1)
+  assert.deepEqual(backfill[0].updateOne.filter.productType, { $in: [null, ''] })
+  assert.equal(backfill[0].updateOne.update.$set.productType, 'Serum')
+  const [operations] = bulk.mock.calls[1].arguments
+  assert.deepEqual(operations, bulk.mock.calls[2].arguments[0])
   assert.equal(operations.length, 2)
   assert.deepEqual(operations.map(({ updateOne }) => {
     assert.notEqual(String(updateOne.filter._id), String(source._id))
@@ -31,6 +39,7 @@ test('copies launch products to both regional catalogues without creating seller
     assert.equal(updateOne.upsert, true)
     const preview = updateOne.update.$set
     assert.equal(preview.countInStock, 0)
+    assert.equal(preview.productType, 'Serum')
     assert.equal(preview.variants[0].countInStock, 0)
     assert.equal(preview.seller, undefined)
     return [preview.marketCode, preview.currency, preview.price]

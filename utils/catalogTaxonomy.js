@@ -3,6 +3,8 @@ const CATEGORY_PRODUCT_TYPES = Object.freeze({
     'Cleanser',
     'Toner',
     'Serum',
+    'Face Oil',
+    'Spot Treatment',
     'Moisturiser',
     'Face Mask',
     'SPF',
@@ -102,6 +104,7 @@ const CATEGORY_PRODUCT_TYPES = Object.freeze({
     'Lash Adhesive',
     'Lash Care',
     'Cluster Lashes',
+    'Magnetic Lashes',
     'Other Lashes'
   ],
   'Body Care': [
@@ -120,6 +123,8 @@ const CATEGORY_PRODUCT_TYPES = Object.freeze({
     'Other Body Care'
   ],
   'Body Liquid': [
+    'Body Wash',
+    'Shower Gel',
     'Body Oil',
     'Body Mist',
     'Bath Oil',
@@ -127,6 +132,7 @@ const CATEGORY_PRODUCT_TYPES = Object.freeze({
     'Other Body Liquid'
   ],
   'Fragrance': [
+    'Perfume',
     'Eau de Parfum',
     'Eau de Toilette',
     'Perfume Oil',
@@ -149,6 +155,7 @@ const CATEGORY_PRODUCT_TYPES = Object.freeze({
     'Comb',
     'Applicator',
     'Beauty Device',
+    'Gua Sha & Face Rollers',
     'Storage',
     'Hair Tool',
     'Other Tool'

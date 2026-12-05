@@ -6,7 +6,7 @@ const {
   validateProduct,
   handleValidationErrors
 } = require('../middleware/security')
-const { BEAUTY_CATEGORIES, canonicalizeProductType, getJewelleryMaterialFilter } = require('../utils/catalogTaxonomy')
+const { BEAUTY_CATEGORIES, CATEGORY_PRODUCT_TYPES, canonicalizeProductType, getJewelleryMaterialFilter } = require('../utils/catalogTaxonomy')
 const {
   MARKET_CODES,
   getEffectiveSellerPlan,
@@ -89,10 +89,13 @@ router.get('/', async (req, res) => {
     const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1)
     const limit = Math.min(48, Math.max(1, Number.parseInt(req.query.limit, 10) || 24))
     const category = String(req.query.category || '').slice(0, 80)
+    const catalogueCategories = category
+      ? [category].filter(value => Object.hasOwn(CATEGORY_PRODUCT_TYPES, value))
+      : BEAUTY_CATEGORIES
     const query = {
       approvalStatus: 'approved',
       planVisibilityStatus: { $ne: 'paused' },
-      category: { $in: category ? BEAUTY_CATEGORIES.filter(value => value === category) : BEAUTY_CATEGORIES }
+      category: { $in: catalogueCategories }
     }
     const q = String(req.query.q || '').trim().slice(0, 100)
     if (req.query.market === 'all' && q) query.marketCode = { $in: MARKET_CODES }

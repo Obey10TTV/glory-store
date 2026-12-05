@@ -5,8 +5,38 @@ const { BEAUTY_CATEGORIES } = require('../utils/catalogTaxonomy')
 
 const sourceSeller = '69f6519a6efcb502588bae45'
 // The Glory launch catalogue has fixed source IDs. Independent seller listings stay in their own market.
-const sourceIds = Array.from({ length: 27 }, (_, index) => index < 23 ? index + 0x19 : index + 0x1b)
-  .map(suffix => `6a1aec0cfab7706bebb46e${suffix.toString(16)}`)
+const launchTypes = new Map([
+  ['19', 'Skincare', 'Serum'],
+  ['1a', 'Skincare', 'Face Oil'],
+  ['1b', 'Skincare', 'SPF'],
+  ['1c', 'Skincare', 'Moisturiser'],
+  ['1d', 'Skincare', 'Spot Treatment'],
+  ['1e', 'Skincare', 'Cleanser'],
+  ['1f', 'Haircare', 'Hair Oil'],
+  ['20', 'Haircare', 'Hair Mask'],
+  ['21', 'Haircare', 'Hair Oil'],
+  ['22', 'Haircare', 'Styling Product'],
+  ['23', 'Makeup', 'Lip Gloss'],
+  ['24', 'Makeup', 'Foundation'],
+  ['25', 'Makeup', 'Lipstick'],
+  ['26', 'Makeup', 'Highlighter'],
+  ['27', 'Body Care', 'Body Cream'],
+  ['28', 'Body Care', 'Body Scrub'],
+  ['29', 'Body Care', 'Body Lotion'],
+  ['2a', 'Nails', 'Gel Polish'],
+  ['2b', 'Nails', 'Nail Treatment'],
+  ['2c', 'Lashes', 'Strip Lashes'],
+  ['2d', 'Lashes', 'Magnetic Lashes'],
+  ['2e', 'Fragrance', 'Perfume'],
+  ['2f', 'Fragrance', 'Fragrance Mist'],
+  ['32', 'Body Liquid', 'Body Wash'],
+  ['33', 'Body Liquid', 'Shower Gel'],
+  ['34', 'Tools & Accessories', 'Gua Sha & Face Rollers'],
+  ['35', 'Tools & Accessories', 'Brush']
+].map(([suffix, category, productType]) => [
+  `6a1aec0cfab7706bebb46e${suffix}`, { category, productType },
+]))
+const sourceIds = [...launchTypes.keys()]
 
 // Bank of Canada indicative rates for 2026-11-27. Preview prices are rounded to minor units.
 const previewMarkets = [
@@ -60,7 +90,7 @@ const previewOperation = (source, { marketCode, currency, rate }) => {
 }
 
 const syncRegionalCatalogue = async () => {
-  const sources = await Product.find({
+  const findSources = () => Product.find({
     _id: { $in: sourceIds },
     seller: sourceSeller,
     marketCode: 'GB',
@@ -69,6 +99,23 @@ const syncRegionalCatalogue = async () => {
     planVisibilityStatus: { $ne: 'paused' },
     category: { $in: BEAUTY_CATEGORIES }
   }).lean()
+
+  let sources = await findSources()
+  const missingTypes = sources.flatMap(source => {
+    const match = launchTypes.get(String(source._id))
+    if (source.productType || match?.category !== source.category) return []
+    return [{
+      updateOne: {
+        filter: { _id: source._id, seller: sourceSeller, marketCode: 'GB', category: source.category, productType: { $in: [null, ''] } },
+        update: { $set: { productType: match.productType } },
+      }
+    }]
+  })
+  if (missingTypes.length) {
+    await Product.bulkWrite(missingTypes)
+    sources = await findSources()
+  }
+
   if (sources.length) {
     await Product.bulkWrite(previewMarkets.flatMap(market => sources.map(source => previewOperation(source, market))))
   }
