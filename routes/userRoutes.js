@@ -65,6 +65,7 @@ const getAuthPayload = (user) => {
     email: safeUser.email,
     isSeller: safeUser.isSeller,
     isAdmin: safeUser.isAdmin,
+    verificationReviewerAccount: safeUser.verificationReviewerAccount === true,
     isEmailVerified: safeUser.isEmailVerified !== false,
     twoFactorEnabled: Boolean(user.twoFactor?.enabled),
     sellerProfile: safeUser.sellerProfile,
