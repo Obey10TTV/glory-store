@@ -22,7 +22,7 @@ test('seller evidence is validated, stored privately, and downloadable only by a
   })
   t.mock.method(auth, 'protect', (req, res, next) => {
     const role = req.get('test-role')
-    req.user = role === 'seller' ? seller : { _id: new User()._id, isAdmin: true, twoFactor: { enabled: true } }
+    req.user = role === 'seller' ? seller : { _id: role === 'self-review' ? seller._id : new User()._id, isAdmin: true, twoFactor: { enabled: true } }
     req.authSession = { mfaVerified: role !== 'admin-without-mfa' }
     next()
   })
@@ -101,6 +101,10 @@ test('seller evidence is validated, stored privately, and downloadable only by a
   })
 
   assert.equal((await submit()).status, 200)
+  const selfReview = await write(`${documentsURL}/${document._id}`, 'PUT', 'self-review', { status: 'approved' })
+  assert.equal(selfReview.status, 403)
+  const selfVerification = await write(`${base}/api/admin/users/${seller._id}/seller-status`, 'PUT', 'self-review', { verificationStatus: 'verified' })
+  assert.equal(selfVerification.status, 403)
   assert.equal((await (await reviewStatus()).json()).sellerProfile.verificationStatus, 'pending')
   assert.equal((await decide(document._id, 'rejected')).status, 200)
   assert.equal((await (await reviewStatus()).json()).sellerProfile.verificationStatus, 'rejected')

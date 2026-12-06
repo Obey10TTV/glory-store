@@ -381,6 +381,9 @@ router.put('/products/:id/status', protect, admin, async (req, res) => {
 // REVIEW SELLER - PUT /api/admin/users/:id/seller-status
 router.put('/users/:id/seller-status', protect, admin, async (req, res) => {
   try {
+    if (String(req.user._id) === req.params.id.toLowerCase()) {
+      return res.status(403).json({ message: 'Another administrator must review your seller application.' })
+    }
     const { verificationStatus, verificationNote = '' } = req.body
     const allowedStatuses = ['incomplete', 'pending', 'verified', 'rejected']
 
@@ -487,6 +490,9 @@ router.get('/users/:id/documents/:documentId/file', protect, admin, async (req, 
 
 router.put('/users/:id/documents/:documentId', protect, admin, async (req, res) => {
   try {
+    if (String(req.user._id) === req.params.id.toLowerCase()) {
+      return res.status(403).json({ message: 'Another administrator must review your seller documents.' })
+    }
     const status = String(req.body.status || '')
     const note = String(req.body.note || '').trim()
     if (!['approved', 'rejected'].includes(status)) {

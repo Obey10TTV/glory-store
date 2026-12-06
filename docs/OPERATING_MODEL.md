@@ -36,6 +36,18 @@ Keep a separate owner-pay target. For a £100,000 annual take-home goal, £8,333
 
 Illustrative booking: a £89 ad fee before tax, less £3 processing and a 15% partner commission on the remaining £86, leaves £73.10 for Glory before reviewer pay, overhead and tax. The fee and commission in this example are assumptions for comparing margins.
 
+## First market decisions
+
+Before committing to a country or paying a setup fee, confirm the founder's country of tax residence and whether a registered business is behind the existing UK Stripe account. Record the legal entity name, jurisdiction, current Stripe onboarding status, and intended company bank account in the owner's private business records. Share the answers with the cross-border accountant. Keep identity and banking documents in the approved provider or adviser portal.
+
+| Market | Questions for the adviser |
+| --- | --- |
+| UK | Does Glory need a UK company or registration as an overseas business? Confirm the registered office, Companies House identity checks, VAT and any platform reporting. |
+| Canada | Compare federal or provincial incorporation with extra-provincial registration. Confirm director eligibility, the province of operation, GST/HST and any platform reporting. |
+| US | Recommend a first state and confirm entity or foreign qualification, registered agent, EIN, sales-tax exposure and any marketplace obligations. |
+
+Ask the adviser to confirm which entity invoices for Glory fees and what changes if Glory later accepts buyer payments. Start with an agreed budget for one 60-day partner pilot. Use paid outreach and onboarding support as the first role. Pay verification reviewers for their time and quality. Keep any referral payment separate from review decisions.
+
 ## Release order
 
 1. Verify the global and regional access workflows in staging, then deploy the roles workspace.
