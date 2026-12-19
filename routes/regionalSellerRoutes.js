@@ -4,7 +4,7 @@ const User = require('../models/user')
 const Grant = require('../models/adminMarketGrant')
 const AuditLog = require('../models/auditLog')
 const { SellerEvidenceFile, databaseEvidenceId } = require('../models/sellerEvidenceFile')
-const { MARKET_CODES } = require('../services/marketplaceService')
+const { getOpenMarketCodes } = require('../services/regionalOperations')
 const { canCompleteSellerReview, completeSellerReview, getRequiredSellerDocumentTypes } = require('../utils/sellerVerification')
 
 const router = express.Router({ mergeParams: true })
@@ -30,7 +30,7 @@ const recordAudit = (req, action, seller, session) => AuditLog.create([{
 }], session ? { session } : {})
 
 router.use(async (req, res, next) => {
-  if (!req.user.verificationReviewerAccount || !MARKET_CODES.includes(req.params.market)) return denied(res)
+  if (!req.user.verificationReviewerAccount || !(await getOpenMarketCodes()).includes(req.params.market)) return denied(res)
   try {
     if (!await Grant.exists(scope(req))) return denied(res)
     next()

@@ -846,7 +846,7 @@ router.post('/seller/setup', protect, authLimiter, async (req, res) => {
   try {
     const brandName = typeof req.body?.brandName === 'string' ? req.body.brandName.trim() : ''
     const marketCode = req.body?.marketCode
-    if (brandName.length < 2 || brandName.length > 80 || !['GB', 'US', 'CA'].includes(marketCode)) {
+    if (brandName.length < 2 || brandName.length > 80 || !['GB', 'US', 'CA', 'NG'].includes(marketCode)) {
       return res.status(400).json({ message: 'Enter a brand name and choose a supported marketplace.' })
     }
     if (req.user.isEmailVerified === false) {

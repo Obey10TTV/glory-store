@@ -9,22 +9,57 @@ const Requirement = require('../models/regionalRequirement')
 const AuditLog = require('../models/auditLog')
 const { SellerEvidenceFile } = require('../models/sellerEvidenceFile')
 const { createAccessToken, ACCESS_COOKIE } = require('../utils/authSession')
-const { getMarketplaceConfig, MARKET_CODES } = require('../services/marketplaceService')
-const { requireOpenMarket } = require('../services/regionalOperations')
+const { getMarketplaceConfig, getPromotionPlans, getSellerPlans, MARKET_CODES } = require('../services/marketplaceService')
+const { getOpenMarketCodes, requireOpenMarket, setupMarkets } = require('../services/regionalOperations')
 
-test('Nigeria is separate from the trading markets and explicit Nigeria requests are rejected', () => {
+test('Nigeria is separate from the trading markets and explicit Nigeria requests are rejected', async () => {
   assert.deepEqual(MARKET_CODES, ['GB', 'US', 'CA'])
   assert.equal(getMarketplaceConfig('GB').currency, 'GBP')
   for (const value of ['NG', 'nga', ' Nigeria ']) {
     let response
-    requireOpenMarket({ query: {}, body: { marketCode: value } }, {
+    await requireOpenMarket({ query: {}, body: { marketCode: value } }, {
       status: code => ({ json: () => { response = code } })
     }, () => assert.fail('A pre-launch market reached a trading handler'))
     assert.equal(response, 409)
   }
   let continued = false
-  requireOpenMarket({ query: { market: 'CA' } }, {}, () => { continued = true })
+  await requireOpenMarket({ query: { market: 'CA' } }, {}, () => { continued = true })
   assert.equal(continued, true)
+})
+
+test('Nigeria requires independent readiness approval and stays on free listings even when checkout is enabled', async t => {
+  for (const [key, value] of Object.entries({
+    GLORY_NIGERIA_ENABLED: 'true', GLORY_DIRECT_CHECKOUT: 'true', STRIPE_SECRET_KEY: 'test-key',
+    STRIPE_WEBHOOK_SECRET: 'test-webhook', NG_SELLER_ACTIVATION_FEE_MINOR: '50000'
+  })) {
+    const previous = process.env[key]
+    process.env[key] = value
+    t.after(() => {
+      if (previous === undefined) delete process.env[key]
+      else process.env[key] = previous
+    })
+  }
+
+  const keys = setupMarkets.NG.requirements.map(([key]) => key)
+  const query = t.mock.method(Requirement, 'distinct', async () => keys.slice(1))
+  assert.deepEqual(await getOpenMarketCodes(), MARKET_CODES)
+  query.mock.mockImplementation(async (_field, filter) => {
+    assert.equal(filter.status, 'verified')
+    assert.deepEqual(filter.$expr, { $ne: ['$submittedBy', '$reviewedBy'] })
+    return keys
+  })
+  let allowed = false
+  await requireOpenMarket({ query: { market: 'NG' } }, {}, () => { allowed = true })
+  assert.equal(allowed, true)
+
+  const config = getMarketplaceConfig('NG')
+  assert.equal(config.currency, 'NGN')
+  assert.equal(config.directCheckoutEnabled, false)
+  assert.equal(config.promotionBillingEnabled, false)
+  assert.equal(config.sellerActivationRequired, false)
+  assert.equal(config.sellerActivationFeeMinor, 0)
+  assert.deepEqual(getSellerPlans('NG').map(plan => plan.code), ['starter'])
+  assert.deepEqual(getPromotionPlans('NG'), [])
 })
 
 test('regional readiness requires assigned roles, independent decisions and the current revision', async t => {

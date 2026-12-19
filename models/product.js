@@ -66,14 +66,14 @@ const productSchema = new mongoose.Schema({
   price: { type: Number, required: true },
   marketCode: {
     type: String,
-    enum: ['GB', 'US', 'CA'],
+    enum: ['GB', 'US', 'CA', 'NG'],
     default: 'GB',
     required: true,
     index: true
   },
   currency: {
     type: String,
-    enum: ['GBP', 'USD', 'CAD'],
+    enum: ['GBP', 'USD', 'CAD', 'NGN'],
     default: 'GBP',
     required: true
   },

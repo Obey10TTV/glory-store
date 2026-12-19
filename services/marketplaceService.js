@@ -1,4 +1,5 @@
 const MARKET_CODES = ['GB', 'US', 'CA']
+const SUPPORTED_MARKET_CODES = [...MARKET_CODES, 'NG']
 const KNOWN_PAYMENT_METHODS = ['card', 'bank_transfer', 'crypto', 'cash_on_delivery']
 
 const MARKET_ALIASES = {
@@ -11,7 +12,10 @@ const MARKET_ALIASES = {
   'UNITED STATES': 'US',
   CA: 'CA',
   CAN: 'CA',
-  CANADA: 'CA'
+  CANADA: 'CA',
+  NG: 'NG',
+  NGA: 'NG',
+  NIGERIA: 'NG'
 }
 
 const readInteger = (value, fallback, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) => {
@@ -22,10 +26,13 @@ const readInteger = (value, fallback, { min = 0, max = Number.MAX_SAFE_INTEGER }
 
 const normalizeMarketCode = (value, fallback = 'GB') => {
   const normalized = MARKET_ALIASES[String(value || '').trim().toUpperCase()]
-  return normalized || (MARKET_CODES.includes(fallback) ? fallback : 'GB')
+  return normalized || (SUPPORTED_MARKET_CODES.includes(fallback) ? fallback : 'GB')
 }
 
-const getDefaultMarketCode = () => normalizeMarketCode(process.env.DEFAULT_MARKET_CODE, 'GB')
+const getDefaultMarketCode = () => {
+  const preferred = normalizeMarketCode(process.env.DEFAULT_MARKET_CODE)
+  return MARKET_CODES.includes(preferred) ? preferred : 'GB'
+}
 
 const marketDefinitions = {
   GB: {
@@ -56,6 +63,11 @@ const marketDefinitions = {
       { code: 'card', label: 'Card', description: 'Visa, Mastercard, American Express and supported cards through Stripe.' }
     ]
   },
+  NG: {
+    code: 'NG', slug: 'ng', name: 'Nigeria', locale: 'en-NG', currency: 'NGN',
+    currencyName: 'Nigerian naira', billingProvider: 'none', starterListingLimit: 5,
+    activationFeeMinor: 0, servicePaymentMethods: []
+  },
   CA: {
     code: 'CA',
     slug: 'ca',
@@ -78,10 +90,11 @@ const getMarketDefinition = (marketCode) => {
 }
 
 const PROMOTION_TERMS_VERSION = '2026-11-29'
-const isBillingProviderEnabled = () => Boolean(process.env.STRIPE_SECRET_KEY)
+const isBillingProviderEnabled = (provider) => provider === 'stripe' && Boolean(process.env.STRIPE_SECRET_KEY)
 
 const getSellerAcceptedPaymentMethods = (marketCode) => {
   const market = getMarketDefinition(marketCode)
+  if (market.code === 'NG') return []
   const cryptoPaymentsEnabled = process.env.CRYPTO_SELLER_PAYMENTS_ENABLED === 'true'
   const methods = [
     { code: 'card', label: 'Card or payment link', description: 'Use the seller\'s trusted provider link for Visa, Mastercard or another supported card.' },
@@ -94,13 +107,14 @@ const getSellerAcceptedPaymentMethods = (marketCode) => {
 
 const getMarketplaceConfig = (marketCode) => {
   const market = getMarketDefinition(marketCode)
-  const directCheckoutEnabled = process.env.GLORY_DIRECT_CHECKOUT === 'true'
+  const paidServicesAvailable = market.billingProvider !== 'none'
+  const directCheckoutEnabled = paidServicesAvailable && process.env.GLORY_DIRECT_CHECKOUT === 'true'
   const activationPrefix = market.code === 'GB' ? '' : `${market.code}_`
-  const activationFee = readInteger(
+  const activationFee = paidServicesAvailable ? readInteger(
     process.env[`${activationPrefix}SELLER_ACTIVATION_FEE_MINOR`] ?? (market.code === 'GB' ? process.env.SELLER_ACTIVATION_FEE_PENCE : undefined),
     market.activationFeeMinor,
     { min: 0, max: 100000000 }
-  )
+  ) : 0
 
   return {
     marketCode: market.code,
@@ -113,17 +127,17 @@ const getMarketplaceConfig = (marketCode) => {
     currencyName: market.currencyName,
     billingProvider: market.billingProvider,
     billingEnabled: isBillingProviderEnabled(market.billingProvider),
-    promotionBillingEnabled: isBillingProviderEnabled() && Boolean(process.env.STRIPE_WEBHOOK_SECRET),
+    promotionBillingEnabled: isBillingProviderEnabled(market.billingProvider) && Boolean(process.env.STRIPE_WEBHOOK_SECRET),
     promotionTermsVersion: PROMOTION_TERMS_VERSION,
     sellerActivationRequired: activationFee > 0 && process.env[`${activationPrefix}SELLER_ACTIVATION_REQUIRED`] !== 'false',
-    sellerActivationBillingEnabled: isBillingProviderEnabled() && Boolean(process.env.STRIPE_WEBHOOK_SECRET),
+    sellerActivationBillingEnabled: isBillingProviderEnabled(market.billingProvider) && Boolean(process.env.STRIPE_WEBHOOK_SECRET),
     sellerActivationFeeMinor: activationFee,
     sellerActivationFeePence: activationFee,
-    platformCommissionBps: readInteger(
+    platformCommissionBps: paidServicesAvailable ? readInteger(
       process.env.PLATFORM_COMMISSION_BPS,
       0,
       { min: 0, max: 5000 }
-    ),
+    ) : 0,
     paymentMethods: market.servicePaymentMethods.map((method) => ({
       ...method,
       enabled: isBillingProviderEnabled(market.billingProvider)
@@ -161,8 +175,7 @@ const getSellerPlans = (marketCode) => {
   const market = getMarketDefinition(marketCode)
   const prices = planPrices[market.code]
 
-  return [
-    {
+  const starter = {
       code: 'starter',
       label: 'Starter',
       description: 'A verified entry tier for independent sellers building their first Glory catalogue.',
@@ -176,7 +189,10 @@ const getSellerPlans = (marketCode) => {
       promotionDiscountBps: 0,
       reviewPriority: 'standard',
       features: [`Up to ${market.starterListingLimit} active listings`, 'Verified-interaction reviews', 'Standard listing review']
-    },
+  }
+  if (market.billingProvider === 'none') return [starter]
+
+  return [starter,
     {
       code: 'studio',
       label: 'Studio',
@@ -252,6 +268,7 @@ const getPromotionTier = (placement, planCode) => {
 
 const getPromotionPlans = (marketCode) => {
   const market = getMarketDefinition(marketCode)
+  if (market.billingProvider === 'none') return []
   const prices = promotionPrices[market.code]
   const buildPlan = ({ code, placement, label, description, amount, durationDays, recommended = false }) => ({
     code,
@@ -363,7 +380,7 @@ const orderValueToMethodCode = (value, marketCode) => {
   return allowed.has(method) ? method : null
 }
 
-const getPublicMarkets = () => MARKET_CODES.map((code) => {
+const getPublicMarkets = (codes = MARKET_CODES) => codes.map((code) => {
   const market = marketDefinitions[code]
   return {
     code: market.code,
@@ -379,6 +396,7 @@ const getPublicMarkets = () => MARKET_CODES.map((code) => {
 module.exports = {
   KNOWN_PAYMENT_METHODS,
   MARKET_CODES,
+  SUPPORTED_MARKET_CODES,
   getDefaultMarketCode,
   getEffectiveSellerPlan,
   getMarketDefinition,

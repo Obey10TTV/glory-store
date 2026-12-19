@@ -264,7 +264,7 @@ const validateRegister = [
     }),
   body('marketCode')
     .optional()
-    .isIn(['GB', 'US', 'CA'])
+    .isIn(['GB', 'US', 'CA', 'NG'])
     .withMessage('Choose an available Glory market'),
   body('startDate')
     .optional({ checkFalsy: true })
@@ -320,7 +320,7 @@ const validateGoogleAuth = [
     }),
   body('marketCode')
     .optional()
-    .isIn(['GB', 'US', 'CA'])
+    .isIn(['GB', 'US', 'CA', 'NG'])
     .withMessage('Choose an available Glory market'),
 ]
 
@@ -526,7 +526,7 @@ const validateProduct = [
     .withMessage('Low-stock threshold must be between 0 and 1000'),
   body('marketCode')
     .optional()
-    .isIn(['GB', 'US', 'CA'])
+    .isIn(['GB', 'US', 'CA', 'NG'])
     .withMessage('Choose an available Glory market'),
   body('acceptedPaymentMethods')
     .optional()

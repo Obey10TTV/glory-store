@@ -3,8 +3,7 @@ const { protect, hasAdminAccess } = require('../middleware/auth')
 const Grant = require('../models/adminMarketGrant')
 const Requirement = require('../models/regionalRequirement')
 const AuditLog = require('../models/auditLog')
-const { administrativeMarketCodes, setupMarkets } = require('../services/regionalOperations')
-const { MARKET_CODES } = require('../services/marketplaceService')
+const { administrativeMarketCodes, getOpenMarketCodes, setupMarkets } = require('../services/regionalOperations')
 const regionalSellerRoutes = require('./regionalSellerRoutes')
 
 const router = express.Router()
@@ -36,14 +35,15 @@ router.get('/', async (req, res) => {
   try {
     const grants = overview(req) ? [] : await Grant.find(grantFilter(req.user)).select('marketCode role').lean()
     const codes = Object.keys(setupMarkets).filter(code => overview(req) || grants.some(grant => grant.marketCode === code))
-    const sellerMarkets = MARKET_CODES.filter(code => grants.some(grant => grant.marketCode === code && grant.role === 'regional_manager'))
+    const openMarkets = await getOpenMarketCodes()
+    const sellerMarkets = openMarkets.filter(code => grants.some(grant => grant.marketCode === code && grant.role === 'regional_manager'))
     if (!codes.length && !sellerMarkets.length) return deny(res)
     const records = await Requirement.find({ marketCode: { $in: codes } })
       .select(overview(req) ? 'marketCode key status revision -_id' : 'marketCode key status reference reviewNote revision -_id').lean()
     return res.json({ sellerMarkets, markets: codes.map(code => {
       const { name, currency, requirements } = setupMarkets[code]
       return {
-        code, name, currency, status: 'pre_launch',
+        code, name, currency, status: openMarkets.includes(code) ? 'open' : 'pre_launch',
         roles: grants.filter(grant => grant.marketCode === code).map(grant => grant.role),
         requirements: requirements.map(([key, label]) => ({
           key, label, status: 'not_started', revision: 0,

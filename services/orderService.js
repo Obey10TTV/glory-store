@@ -171,6 +171,7 @@ const previewOrderItems = async (requestedItems) => {
 
     const product = await Product.findOne({
       _id: requested.product,
+      marketCode: { $ne: 'NG' },
       approvalStatus: 'approved'
     }).lean()
     if (!product || !product.seller) {
@@ -230,6 +231,7 @@ const reserveOrderItems = async (requestedItems, session) => {
 
     const product = await Product.findOne({
       _id: requested.product,
+      marketCode: { $ne: 'NG' },
       approvalStatus: 'approved'
     }).session(session)
 

@@ -1,4 +1,6 @@
 const express = require('express')
+const { getOpenMarketCodes } = require('../services/regionalOperations')
+
 const router = express.Router()
 const Product = require('../models/product')
 const { protect, seller, verifiedSeller, hasAdminAccess } = require('../middleware/auth')
@@ -100,6 +102,7 @@ router.get('/', async (req, res) => {
     const q = String(req.query.q || '').trim().slice(0, 100)
     if (req.query.market === 'all' && q) query.marketCode = { $in: MARKET_CODES }
     else if (req.query.market) query.marketCode = normalizeMarketCode(req.query.market, 'GB')
+    else query.marketCode = { $ne: 'NG' }
     if (q) Object.assign(query, matchSearchWords(q, catalogueSearchFields))
     if (req.query.productType) {
       const productType = canonicalizeProductType(category, req.query.productType)
@@ -225,7 +228,7 @@ router.get('/:id', async (req, res) => {
       category: { $in: BEAUTY_CATEGORIES },
       planVisibilityStatus: { $ne: 'paused' }
     }).populate('seller', publicSellerFields)
-    if (!product) {
+    if (!product || (product.marketCode === 'NG' && !(await getOpenMarketCodes()).includes('NG'))) {
       return res.status(404).json({ message: 'Product not found' })
     }
     res.json(withoutStockProductImages(product))
@@ -267,6 +270,9 @@ router.post('/', protect, verifiedSeller, validateProduct, handleValidationError
       hasAdminAccess(req) ? req.body.marketCode : req.user.sellerProfile?.marketCode,
       'GB'
     )
+    if (marketCode === 'NG' && !(await getOpenMarketCodes()).includes('NG')) {
+      return res.status(409).json({ message: 'The Nigeria marketplace is in preparation.' })
+    }
     const marketplace = getMarketplaceConfig(marketCode)
     const listingPaymentMethods = normalizePaymentMethods(
       acceptedPaymentMethods,

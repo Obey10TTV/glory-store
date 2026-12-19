@@ -231,7 +231,7 @@ const userSchema = new mongoose.Schema({
     },
     marketCode: {
       type: String,
-      enum: ['GB', 'US', 'CA'],
+      enum: ['GB', 'US', 'CA', 'NG'],
       default: 'GB',
       index: true
     },
@@ -337,7 +337,7 @@ const userSchema = new mongoose.Schema({
     },
     activationCurrency: {
       type: String,
-      enum: ['GBP', 'USD', 'CAD'],
+      enum: ['GBP', 'USD', 'CAD', 'NGN'],
       default: 'GBP'
     },
     activationPaymentReference: {
@@ -370,7 +370,7 @@ const userSchema = new mongoose.Schema({
     },
     membershipCurrency: {
       type: String,
-      enum: ['GBP', 'USD', 'CAD'],
+      enum: ['GBP', 'USD', 'CAD', 'NGN'],
       default: 'GBP'
     },
     membershipPaymentReference: {

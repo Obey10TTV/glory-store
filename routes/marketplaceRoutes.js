@@ -2,8 +2,10 @@ const express = require('express')
 const { canCustomizeStorefront } = require('../utils/sellerMedia')
 const User = require('../models/user')
 const { protect, seller } = require('../middleware/auth')
+const { getOpenMarketCodes } = require('../services/regionalOperations')
 const { getSellerCommerceStatus } = require('../services/stripeMarketplaceService')
 const {
+  getDefaultMarketCode,
   getMarketplaceConfig,
   getPromotionPlans,
   getPublicMarkets,
@@ -41,10 +43,11 @@ const publicPromotionPlan = (plan) => ({
   tier: plan.tier
 })
 
-router.get('/markets', (req, res) => {
+router.get('/markets', async (req, res) => {
+  res.set('Cache-Control', 'no-store')
   res.json({
-    defaultMarketCode: normalizeMarketCode(process.env.DEFAULT_MARKET_CODE, 'GB'),
-    items: getPublicMarkets()
+    defaultMarketCode: getDefaultMarketCode(),
+    items: getPublicMarkets(await getOpenMarketCodes())
   })
 })
 

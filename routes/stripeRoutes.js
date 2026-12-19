@@ -981,9 +981,10 @@ router.post('/connect/onboard', protect, async (req, res) => {
     if (directCheckoutUnavailable(res)) return
     if (!stripe) return res.status(503).json({ message: 'Seller payouts are not configured yet' })
 
-    const marketplace = getMarketplaceConfig()
     const user = await User.findById(req.user._id)
     if (!user?.isSeller) return res.status(403).json({ message: 'Not authorized as seller' })
+    const marketplace = getMarketplaceConfig(user.sellerProfile.marketCode)
+    if (!marketplace.directCheckoutEnabled) return res.status(409).json({ message: 'Seller payouts are unavailable in this marketplace.' })
     if (user.isEmailVerified === false || !user.twoFactor?.enabled) {
       return res.status(403).json({ message: 'Verify your email and enable two-factor authentication first' })
     }
