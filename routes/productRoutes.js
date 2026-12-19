@@ -228,7 +228,7 @@ router.get('/:id', async (req, res) => {
       category: { $in: BEAUTY_CATEGORIES },
       planVisibilityStatus: { $ne: 'paused' }
     }).populate('seller', publicSellerFields)
-    if (!product || (product.marketCode === 'NG' && !(await getOpenMarketCodes()).includes('NG'))) {
+    if (!product || (product.marketCode === 'NG' && !getOpenMarketCodes().includes('NG'))) {
       return res.status(404).json({ message: 'Product not found' })
     }
     res.json(withoutStockProductImages(product))
@@ -270,7 +270,7 @@ router.post('/', protect, verifiedSeller, validateProduct, handleValidationError
       hasAdminAccess(req) ? req.body.marketCode : req.user.sellerProfile?.marketCode,
       'GB'
     )
-    if (marketCode === 'NG' && !(await getOpenMarketCodes()).includes('NG')) {
+    if (marketCode === 'NG' && !getOpenMarketCodes().includes('NG')) {
       return res.status(409).json({ message: 'The Nigeria marketplace is in preparation.' })
     }
     const marketplace = getMarketplaceConfig(marketCode)

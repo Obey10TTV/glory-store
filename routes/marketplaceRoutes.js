@@ -43,11 +43,11 @@ const publicPromotionPlan = (plan) => ({
   tier: plan.tier
 })
 
-router.get('/markets', async (req, res) => {
+router.get('/markets', (req, res) => {
   res.set('Cache-Control', 'no-store')
   res.json({
     defaultMarketCode: getDefaultMarketCode(),
-    items: getPublicMarkets(await getOpenMarketCodes())
+    items: getPublicMarkets(getOpenMarketCodes())
   })
 })
 

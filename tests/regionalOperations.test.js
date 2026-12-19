@@ -10,46 +10,46 @@ const AuditLog = require('../models/auditLog')
 const { SellerEvidenceFile } = require('../models/sellerEvidenceFile')
 const { createAccessToken, ACCESS_COOKIE } = require('../utils/authSession')
 const { getMarketplaceConfig, getPromotionPlans, getSellerPlans, MARKET_CODES } = require('../services/marketplaceService')
-const { getOpenMarketCodes, requireOpenMarket, setupMarkets } = require('../services/regionalOperations')
+const { getOpenMarketCodes, requireOpenMarket } = require('../services/regionalOperations')
 
-test('Nigeria is separate from the trading markets and explicit Nigeria requests are rejected', async () => {
+test('pausing Nigeria rejects explicit Nigerian requests while other markets stay available', t => {
+  const previous = process.env.GLORY_NIGERIA_ENABLED
+  process.env.GLORY_NIGERIA_ENABLED = 'false'
+  t.after(() => {
+    if (previous === undefined) delete process.env.GLORY_NIGERIA_ENABLED
+    else process.env.GLORY_NIGERIA_ENABLED = previous
+  })
   assert.deepEqual(MARKET_CODES, ['GB', 'US', 'CA'])
   assert.equal(getMarketplaceConfig('GB').currency, 'GBP')
   for (const value of ['NG', 'nga', ' Nigeria ']) {
     let response
-    await requireOpenMarket({ query: {}, body: { marketCode: value } }, {
+    requireOpenMarket({ query: {}, body: { marketCode: value } }, {
       status: code => ({ json: () => { response = code } })
     }, () => assert.fail('A pre-launch market reached a trading handler'))
     assert.equal(response, 409)
   }
   let continued = false
-  await requireOpenMarket({ query: { market: 'CA' } }, {}, () => { continued = true })
+  requireOpenMarket({ query: { market: 'CA' } }, {}, () => { continued = true })
   assert.equal(continued, true)
 })
 
-test('Nigeria requires independent readiness approval and stays on free listings even when checkout is enabled', async t => {
+test('Nigeria opens for free listings by default even when other markets have checkout enabled', t => {
   for (const [key, value] of Object.entries({
-    GLORY_NIGERIA_ENABLED: 'true', GLORY_DIRECT_CHECKOUT: 'true', STRIPE_SECRET_KEY: 'test-key',
+    GLORY_NIGERIA_ENABLED: undefined, GLORY_DIRECT_CHECKOUT: 'true', STRIPE_SECRET_KEY: 'test-key',
     STRIPE_WEBHOOK_SECRET: 'test-webhook', NG_SELLER_ACTIVATION_FEE_MINOR: '50000'
   })) {
     const previous = process.env[key]
-    process.env[key] = value
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
     t.after(() => {
       if (previous === undefined) delete process.env[key]
       else process.env[key] = previous
     })
   }
 
-  const keys = setupMarkets.NG.requirements.map(([key]) => key)
-  const query = t.mock.method(Requirement, 'distinct', async () => keys.slice(1))
-  assert.deepEqual(await getOpenMarketCodes(), MARKET_CODES)
-  query.mock.mockImplementation(async (_field, filter) => {
-    assert.equal(filter.status, 'verified')
-    assert.deepEqual(filter.$expr, { $ne: ['$submittedBy', '$reviewedBy'] })
-    return keys
-  })
+  assert.deepEqual(getOpenMarketCodes(), [...MARKET_CODES, 'NG'])
   let allowed = false
-  await requireOpenMarket({ query: { market: 'NG' } }, {}, () => { allowed = true })
+  requireOpenMarket({ query: { market: 'NG' } }, {}, () => { allowed = true })
   assert.equal(allowed, true)
 
   const config = getMarketplaceConfig('NG')
@@ -83,6 +83,7 @@ test('regional readiness requires assigned roles, independent decisions and the 
 
   t.mock.method(User, 'findById', id => ({ select: async () => [manager, approver, owner, outsider].find(user => String(user._id) === id) }))
   t.mock.method(Grant, 'find', query => ({ select: () => ({ lean: async () => assignments.get(String(query.account)) || [] }) }))
+  t.mock.method(Grant, 'exists', async query => assignments.get(String(query.account))?.some(grant => grant.role === query.role && grant.marketCode === query.marketCode))
   t.mock.method(Grant, 'findOneAndUpdate', async (query, update, options) => {
     assert.equal(options.session, session)
     assert.equal(query.revokedAt, null)
@@ -125,7 +126,7 @@ test('regional readiness requires assigned roles, independent decisions and the 
   assert.equal((await request(outsider)).status, 403)
   assert.equal((await request(approver, path, submit)).status, 403)
   assert.equal((await request(manager, '/CA/requirements/entity', submit)).status, 404)
-  assert.equal((await request(manager, '/NG/sellers')).status, 403)
+  assert.equal((await request(approver, '/NG/sellers')).status, 403)
   assert.equal((await request(manager, path, submit)).status, 200)
   const decision = { action: 'approve', note: 'Entity record reviewed.', revision: 1 }
   assert.equal((await request(manager, path, decision)).status, 403)
@@ -135,7 +136,7 @@ test('regional readiness requires assigned roles, independent decisions and the 
   assert.equal((await request(approver, path, decision)).status, 409)
 
   const { markets: [summary] } = await (await request(owner)).json()
-  assert.equal(summary.status, 'pre_launch')
+  assert.equal(summary.status, 'open')
   assert.equal(summary.requirements[0].status, 'verified')
   assert.equal(summary.requirements[0].reference, undefined)
   assert.deepEqual(audits.map(record => record.action), ['regional_requirement_submitted', 'regional_requirement_verified'])

@@ -30,7 +30,7 @@ const recordAudit = (req, action, seller, session) => AuditLog.create([{
 }], session ? { session } : {})
 
 router.use(async (req, res, next) => {
-  if (!req.user.verificationReviewerAccount || !(await getOpenMarketCodes()).includes(req.params.market)) return denied(res)
+  if (!req.user.verificationReviewerAccount || !getOpenMarketCodes().includes(req.params.market)) return denied(res)
   try {
     if (!await Grant.exists(scope(req))) return denied(res)
     next()

@@ -22,27 +22,16 @@ const marketsForRole = role => {
   return role === 'regional_manager' ? administrativeMarketCodes : Object.keys(setupMarkets)
 }
 
-const getOpenMarketCodes = async () => {
-  if (process.env.GLORY_NIGERIA_ENABLED !== 'true') return MARKET_CODES
-  try {
-    const Requirement = require('../models/regionalRequirement')
-    const keys = setupMarkets.NG.requirements.map(([key]) => key)
-    const verified = await Requirement.distinct('key', {
-      marketCode: 'NG', key: { $in: keys }, status: 'verified',
-      reviewedBy: { $exists: true, $ne: null },
-      $expr: { $ne: ['$submittedBy', '$reviewedBy'] }
-    })
-    if (keys.every(key => verified.includes(key))) return [...MARKET_CODES, 'NG']
-  } catch {
-    // A failed readiness lookup never opens a new market.
-  }
-  return MARKET_CODES
-}
+// The founder approved opening Nigeria for listings. The readiness records
+// still track operational work. Payments and payouts remain disabled for NG.
+const getOpenMarketCodes = () => (process.env.GLORY_NIGERIA_ENABLED ?? 'true') === 'true'
+  ? administrativeMarketCodes
+  : MARKET_CODES
 
-const requireOpenMarket = async (req, res, next) => {
+const requireOpenMarket = (req, res, next) => {
   const references = [req.query?.market, req.query?.marketCode, req.body?.market, req.body?.marketCode].flat()
   if (references.some(value => typeof value === 'string' && normalizeMarketCode(value) === 'NG')
-    && !(await getOpenMarketCodes()).includes('NG')) {
+    && !getOpenMarketCodes().includes('NG')) {
     return res.status(409).json({ message: 'The Nigeria marketplace is in preparation.' })
   }
   next()

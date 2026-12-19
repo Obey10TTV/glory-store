@@ -35,7 +35,7 @@ router.get('/', async (req, res) => {
   try {
     const grants = overview(req) ? [] : await Grant.find(grantFilter(req.user)).select('marketCode role').lean()
     const codes = Object.keys(setupMarkets).filter(code => overview(req) || grants.some(grant => grant.marketCode === code))
-    const openMarkets = await getOpenMarketCodes()
+    const openMarkets = getOpenMarketCodes()
     const sellerMarkets = openMarkets.filter(code => grants.some(grant => grant.marketCode === code && grant.role === 'regional_manager'))
     if (!codes.length && !sellerMarkets.length) return deny(res)
     const records = await Requirement.find({ marketCode: { $in: codes } })
