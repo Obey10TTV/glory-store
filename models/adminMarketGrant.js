@@ -1,5 +1,5 @@
 const mongoose = require('mongoose')
-const { MARKET_CODES } = require('../services/marketplaceService')
+const { administrativeMarketCodes, regionalRoles } = require('../services/regionalOperations')
 
 const adminMarketGrantSchema = new mongoose.Schema({
   account: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
@@ -12,8 +12,8 @@ const adminMarketGrantSchema = new mongoose.Schema({
       message: 'A privilege grant requires a different approver'
     }
   },
-  role: { type: String, enum: ['verification_reviewer'], required: true },
-  marketCode: { type: String, enum: MARKET_CODES, required: true },
+  role: { type: String, enum: regionalRoles, required: true },
+  marketCode: { type: String, enum: administrativeMarketCodes, required: true },
   expiresAt: { type: Date, required: true },
   revokedAt: { type: Date, default: null }
 }, { timestamps: true })

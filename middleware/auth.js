@@ -17,7 +17,7 @@ const reviewerSessionRoutes = new Set([
   'POST /2fa/recovery/confirm'
 ])
 
-const isReviewerSessionRoute = req => req.baseUrl === '/api/admin/verification'
+const isReviewerSessionRoute = req => ['/api/admin/verification', '/api/admin/regional-operations'].includes(req.baseUrl)
   || (req.baseUrl === '/api/users' && reviewerSessionRoutes.has(`${req.method} ${req.route?.path}`))
 
 // Protect any route - must be logged in

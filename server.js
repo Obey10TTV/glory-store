@@ -18,6 +18,8 @@ const reviewRoutes = require('./routes/reviewRoutes')
 const uploadRoutes = require('./routes/uploadRoutes')
 const adminRoutes = require('./routes/adminRoutes')
 const adminAccessRoutes = require('./routes/adminAccessRoutes')
+const regionalOperationsRoutes = require('./routes/regionalOperationsRoutes')
+const { requireOpenMarket } = require('./services/regionalOperations')
 const verificationAdminRoutes = require('./routes/verificationAdminRoutes')
 const conversationRoutes = require('./routes/conversationRoutes')
 const reportRoutes = require('./routes/reportRoutes')
@@ -173,6 +175,7 @@ app.use('/api/analytics', analyticsRoutes)
 
 // Account and marketplace mutations must carry the matching CSRF token.
 app.use('/api', csrfProtection)
+app.use(['/api/users', '/api/products', '/api/marketplace', '/api/promotions', '/api/orders', '/api/stripe'], requireOpenMarket)
 
 // ── DATABASE ──
 const connectDatabase = async () => {
@@ -223,6 +226,7 @@ app.use('/api/reviews', reviewRoutes)
 app.use('/api/upload', uploadLimiter, uploadRoutes)
 app.use('/api/admin/verification', verificationAdminRoutes)
 app.use('/api/admin/access', adminAccessRoutes)
+app.use('/api/admin/regional-operations', regionalOperationsRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api/conversations', conversationRoutes)
 app.use('/api/reports', reportRoutes)

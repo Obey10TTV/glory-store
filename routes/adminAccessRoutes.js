@@ -4,7 +4,7 @@ const { admin, protect, superAdmin } = require('../middleware/auth')
 const AdminMarketGrant = require('../models/adminMarketGrant')
 const AuditLog = require('../models/auditLog')
 const User = require('../models/user')
-const { MARKET_CODES } = require('../services/marketplaceService')
+const { marketsForRole, regionalRoles } = require('../services/regionalOperations')
 
 const router = express.Router()
 const reviewerRole = 'verification_reviewer'
@@ -26,7 +26,7 @@ const normalizeEmail = value => {
 }
 
 const describeAccess = async (account) => {
-  const grants = await AdminMarketGrant.find({ account: account._id, role: reviewerRole }).sort({ marketCode: 1 }).lean()
+  const grants = await AdminMarketGrant.find({ account: account._id, role: { $in: regionalRoles } }).sort({ marketCode: 1, role: 1 }).lean()
   return {
     email: account.email,
     admin: Boolean(account.isAdmin),
@@ -35,7 +35,7 @@ const describeAccess = async (account) => {
     dedicatedReviewer: Boolean(account.verificationReviewerAccount),
     emailVerified: account.isEmailVerified === true,
     mfaEnabled: account.twoFactor?.enabled === true,
-    assignments: grants.map(({ marketCode, expiresAt, revokedAt }) => ({ marketCode, expiresAt, revokedAt }))
+    assignments: grants.map(({ marketCode, role, expiresAt, revokedAt }) => ({ marketCode, role, expiresAt, revokedAt }))
   }
 }
 
@@ -54,10 +54,10 @@ router.post('/account/lookup', async (req, res) => {
 const failure = (status, message) => ({ status, message })
 const applyAssignment = async (req, res, mode) => {
   const email = normalizeEmail(req.body?.email)
-  const { market, days } = req.body || {}
+  const { market, days, role = reviewerRole } = req.body || {}
   const regional = mode.startsWith('regional')
   const assign = mode.endsWith('grant')
-  if (!email || (regional && (!MARKET_CODES.includes(market) || (assign && !durations.includes(days))))) {
+  if (!email || (regional && (!regionalRoles.includes(role) || !marketsForRole(role).includes(market) || (assign && !durations.includes(days))))) {
     return res.status(400).json({ message: 'Enter a valid email, marketplace and access duration.' })
   }
 
@@ -81,7 +81,7 @@ const applyAssignment = async (req, res, mode) => {
       const target = { _id: account._id }
       const now = new Date()
       if (regional) {
-        const key = { account: account._id, marketCode: market, role: reviewerRole }
+        const key = { account: account._id, marketCode: market, role }
         if (assign) {
           const update = { approvedBy: req.user._id, expiresAt: new Date(now.getTime() + days * 86400000), revokedAt: null }
           // A write to the account serializes role changes and invalidates pre-enrolment sessions.
@@ -101,12 +101,12 @@ const applyAssignment = async (req, res, mode) => {
       }
       await AuditLog.create([{
         actor: req.user._id,
-        action: (regional ? 'regional_reviewer_' : 'administrator_') + (assign ? 'granted' : 'revoked'),
+        action: (regional ? (role === reviewerRole ? 'regional_reviewer_' : role + '_') : 'administrator_') + (assign ? 'granted' : 'revoked'),
         entityType: 'user',
         entityId: String(account._id),
         ...(regional && { marketCode: market }),
         summary: regional
-          ? (assign ? 'Regional verification access granted for ' + days + ' days' : 'Regional verification access revoked')
+          ? (assign ? 'Regional access granted for ' + days + ' days' : 'Regional access revoked')
           : (assign ? 'Administrator role granted' : 'Administrator role revoked'),
         requestId: req.requestId
       }], { session })

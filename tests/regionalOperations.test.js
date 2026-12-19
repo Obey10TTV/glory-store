@@ -1,0 +1,182 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { once } = require('node:events')
+const express = require('express')
+const cookieParser = require('cookie-parser')
+const User = require('../models/user')
+const Grant = require('../models/adminMarketGrant')
+const Requirement = require('../models/regionalRequirement')
+const AuditLog = require('../models/auditLog')
+const { SellerEvidenceFile } = require('../models/sellerEvidenceFile')
+const { createAccessToken, ACCESS_COOKIE } = require('../utils/authSession')
+const { getMarketplaceConfig, MARKET_CODES } = require('../services/marketplaceService')
+const { requireOpenMarket } = require('../services/regionalOperations')
+
+test('Nigeria is separate from the trading markets and explicit Nigeria requests are rejected', () => {
+  assert.deepEqual(MARKET_CODES, ['GB', 'US', 'CA'])
+  assert.equal(getMarketplaceConfig('GB').currency, 'GBP')
+  for (const value of ['NG', 'nga', ' Nigeria ']) {
+    let response
+    requireOpenMarket({ query: {}, body: { marketCode: value } }, {
+      status: code => ({ json: () => { response = code } })
+    }, () => assert.fail('A pre-launch market reached a trading handler'))
+    assert.equal(response, 409)
+  }
+  let continued = false
+  requireOpenMarket({ query: { market: 'CA' } }, {}, () => { continued = true })
+  assert.equal(continued, true)
+})
+
+test('regional readiness requires assigned roles, independent decisions and the current revision', async t => {
+  process.env.JWT_SECRET = 'regional-operations-synthetic-test-secret'
+  const account = (attributes = {}) => new User({
+    verificationReviewerAccount: true, isEmailVerified: true, twoFactor: { enabled: true },
+    authSessions: [{ sessionId: 'regional-test', mfaVerified: true, expiresAt: new Date(Date.now() + 120000) }],
+    ...attributes
+  })
+  const manager = account()
+  const approver = account()
+  const owner = account({ verificationReviewerAccount: false, isAdmin: true, isSuperAdmin: true })
+  const outsider = account()
+  const assignments = new Map([
+    [String(manager._id), [{ marketCode: 'NG', role: 'regional_manager' }, { marketCode: 'NG', role: 'regional_approver' }]],
+    [String(approver._id), [{ marketCode: 'NG', role: 'regional_approver' }]]
+  ])
+  const records = new Map()
+  const audits = []
+  const session = {}
+
+  t.mock.method(User, 'findById', id => ({ select: async () => [manager, approver, owner, outsider].find(user => String(user._id) === id) }))
+  t.mock.method(Grant, 'find', query => ({ select: () => ({ lean: async () => assignments.get(String(query.account)) || [] }) }))
+  t.mock.method(Grant, 'findOneAndUpdate', async (query, update, options) => {
+    assert.equal(options.session, session)
+    assert.equal(query.revokedAt, null)
+    assert.equal(update.$inc.__v, 1)
+    return assignments.get(String(query.account))?.find(grant => grant.role === query.role && grant.marketCode === query.marketCode)
+  })
+  t.mock.method(Requirement.db, 'transaction', callback => callback(session))
+  t.mock.method(Requirement, 'findOne', ({ key }) => ({ session: async () => records.get(key) }))
+  t.mock.method(Requirement, 'find', () => ({ select: fields => ({
+    lean: async () => [...records.values()].map(record => ({
+      marketCode: record.marketCode, key: record.key, status: record.status, revision: record.revision,
+      ...(fields.includes('reference') && { reference: record.reference, reviewNote: record.reviewNote })
+    }))
+  }) }))
+  t.mock.method(Requirement.prototype, 'save', async function (options) {
+    assert.equal(options.session, session)
+    records.set(this.key, this)
+  })
+  t.mock.method(AuditLog, 'create', async ([entry], options) => {
+    assert.equal(options.session, session)
+    audits.push(entry)
+  })
+  const app = express()
+  app.use(express.json(), cookieParser())
+  app.use('/api/admin/regional-operations', require('../routes/regionalOperationsRoutes'))
+  const server = app.listen(0, '127.0.0.1')
+  t.after(() => server.close())
+  await once(server, 'listening')
+
+  const request = (user, path = '', body) => fetch(
+    'http://127.0.0.1:' + server.address().port + '/api/admin/regional-operations' + path,
+    {
+      method: body ? 'PUT' : 'GET',
+      headers: { 'Content-Type': 'application/json', Cookie: ACCESS_COOKIE + '=' + createAccessToken(String(user._id), 'regional-test') },
+      body: body && JSON.stringify(body)
+    }
+  )
+  const path = '/NG/requirements/entity'
+  const submit = { action: 'submit', reference: 'NG-REG-001', revision: 0 }
+  assert.equal((await request(outsider)).status, 403)
+  assert.equal((await request(approver, path, submit)).status, 403)
+  assert.equal((await request(manager, '/CA/requirements/entity', submit)).status, 404)
+  assert.equal((await request(manager, '/NG/sellers')).status, 403)
+  assert.equal((await request(manager, path, submit)).status, 200)
+  const decision = { action: 'approve', note: 'Entity record reviewed.', revision: 1 }
+  assert.equal((await request(manager, path, decision)).status, 403)
+  assert.equal((await request(owner, path, decision)).status, 403)
+  assert.equal((await request(approver, path, { ...decision, revision: 0 })).status, 409)
+  assert.equal((await request(approver, path, decision)).status, 200)
+  assert.equal((await request(approver, path, decision)).status, 409)
+
+  const { markets: [summary] } = await (await request(owner)).json()
+  assert.equal(summary.status, 'pre_launch')
+  assert.equal(summary.requirements[0].status, 'verified')
+  assert.equal(summary.requirements[0].reference, undefined)
+  assert.deepEqual(audits.map(record => record.action), ['regional_requirement_submitted', 'regional_requirement_verified'])
+})
+
+test('a regional seller decision is confined to the assigned market and completes verification only after the required evidence', async t => {
+  process.env.JWT_SECRET = 'regional-seller-synthetic-test-secret'
+  const actor = new User({
+    verificationReviewerAccount: true, isEmailVerified: true, twoFactor: { enabled: true },
+    authSessions: [{ sessionId: 'manager-test', mfaVerified: true, expiresAt: new Date(Date.now() + 120000) }]
+  })
+  const applicant = new User({
+    isSeller: true, isEmailVerified: true, twoFactor: { enabled: true },
+    sellerProfile: {
+      marketCode: 'CA', brandName: 'Example Beauty', storeName: 'Example', businessEmail: 'store@example.test',
+      phone: '5550100', city: 'Toronto', province: 'ON', verificationStatus: 'pending', submittedAt: new Date(),
+      identityVerification: { status: 'verified' },
+      documents: [
+        { type: 'business', status: 'approved', publicId: 'mongo:1234567890abcdef12345678' },
+        { type: 'address', status: 'pending', publicId: 'mongo:1234567890abcdef12345679' },
+        { type: 'identity', status: 'pending', publicId: 'mongo:1234567890abcdef12345670' }
+      ]
+    }
+  })
+  let active = true
+  const audits = []
+  const session = {}
+  t.mock.method(User, 'findById', () => ({ select: async () => actor }))
+  const grantMatches = query => active && query.marketCode === 'CA' && query.role === 'regional_manager'
+    && String(query.account) === String(actor._id) && query.revokedAt === null
+  t.mock.method(Grant, 'exists', async query => grantMatches(query))
+  t.mock.method(Grant, 'findOneAndUpdate', async (query, _update, options) => {
+    assert.equal(options.session, session)
+    return grantMatches(query)
+  })
+  t.mock.method(User.db, 'transaction', callback => callback(session))
+  t.mock.method(User, 'findOne', criteria => ({
+    select: () => ({ session: async () => {
+      assert.equal(criteria['sellerProfile.marketCode'], 'CA')
+      assert.equal(String(criteria._id.$ne), String(actor._id))
+      assert.equal(criteria.isAdmin.$ne, true)
+      return String(applicant._id) === criteria._id.$eq && applicant.sellerProfile.verificationStatus === 'pending' ? applicant : null
+    } })
+  }))
+  t.mock.method(SellerEvidenceFile, 'exists', query => ({ session: async currentSession => {
+    assert.equal(currentSession, session)
+    return String(query.seller) === String(applicant._id) && query._id === '1234567890abcdef12345679'
+  } }))
+  t.mock.method(applicant, 'save', async options => assert.equal(options.session, session))
+  t.mock.method(AuditLog, 'create', async ([entry], options) => {
+    assert.equal(options.session, session)
+    audits.push(entry.action)
+  })
+  const app = express()
+  app.use(express.json(), cookieParser())
+  app.use('/api/admin/regional-operations', require('../routes/regionalOperationsRoutes'))
+  const server = app.listen(0, '127.0.0.1')
+  t.after(() => server.close())
+  await once(server, 'listening')
+
+  const review = (market, document, body) => fetch(
+    `http://127.0.0.1:${server.address().port}/api/admin/regional-operations/${market}/sellers/${applicant._id}/documents/${document._id}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: ACCESS_COOKIE + '=' + createAccessToken(String(actor._id), 'manager-test') },
+      body: JSON.stringify(body)
+    }
+  )
+  const [, address, identity] = applicant.sellerProfile.documents
+  const approval = { status: 'approved', confirmedMarketCode: 'CA' }
+  assert.equal((await review('GB', address, approval)).status, 403)
+  assert.equal((await review('CA', identity, approval)).status, 404)
+  assert.equal((await review('CA', address, { status: 'approved' })).status, 400)
+  assert.equal((await review('CA', address, approval)).status, 200)
+  assert.equal(applicant.sellerProfile.verificationStatus, 'verified')
+  active = false
+  assert.equal((await review('CA', address, approval)).status, 403)
+  assert.deepEqual(audits, ['regional_seller_document_approved', 'regional_seller_verified'])
+})
