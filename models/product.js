@@ -63,7 +63,10 @@ const imageProcessingSchema = new mongoose.Schema({
 
 const productSchema = new mongoose.Schema({
   name: { type: String, required: true },
-  price: { type: Number, required: true },
+  price: {
+    type: Number,
+    required() { return this.marketCode !== 'NG' || !this.catalogueReferenceId }
+  },
   marketCode: {
     type: String,
     enum: ['GB', 'US', 'CA', 'NG'],
