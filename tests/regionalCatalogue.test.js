@@ -4,7 +4,7 @@ const { Types } = require('mongoose')
 const Product = require('../models/product')
 const { syncRegionalCatalogue } = require('../services/regionalCatalogue')
 
-test('copies only approved beauty tools as unpriced Nigerian previews', async t => {
+test('copies approved launch products as unpriced Nigerian previews', async t => {
   const source = {
     _id: new Types.ObjectId('6a1aec0cfab7706bebb46e19'), name: 'Serum', brand: 'Test Beauty',
     price: 20, category: 'Skincare', description: 'A test product', image: '/example.webp',
@@ -36,10 +36,10 @@ test('copies only approved beauty tools as unpriced Nigerian previews', async t 
   assert.equal(backfill[0].updateOne.update.$set.productType, 'Serum')
   const [operations] = bulk.mock.calls[1].arguments
   assert.deepEqual(operations, bulk.mock.calls[2].arguments[0])
-  assert.equal(operations.length, 5)
+  assert.equal(operations.length, 6)
   const nigeria = operations.filter(({ updateOne }) => updateOne.update.$set.marketCode === 'NG')
-  assert.equal(nigeria.length, 1)
-  const preview = nigeria[0].updateOne
+  assert.equal(nigeria.length, 2)
+  const preview = nigeria.find(({ updateOne }) => updateOne.filter.catalogueReferenceId === tool._id).updateOne
   assert.equal(preview.filter.catalogueReferenceId, tool._id)
   assert.equal(preview.update.$set.price, null)
   assert.equal(preview.update.$set.currency, 'NGN')
@@ -58,7 +58,7 @@ test('copies only approved beauty tools as unpriced Nigerian previews', async t 
     assert.equal(preview.variants[0].countInStock, 0)
     assert.equal(preview.seller, undefined)
     return [preview.marketCode, preview.currency, preview.price]
-  }), [['US', 'USD', 26.21], ['CA', 'CAD', 37.34]])
+  }), [['US', 'USD', 26.21], ['CA', 'CAD', 37.34], ['NG', 'NGN', null]])
   assert.deepEqual(pause.mock.calls[0].arguments[0].catalogueReferenceId.$nin, [source._id, tool._id])
-  assert.deepEqual(pause.mock.calls[1].arguments[0].catalogueReferenceId.$nin, [tool._id])
+  assert.deepEqual(pause.mock.calls[0].arguments[0].marketCode.$in, ['US', 'CA', 'NG'])
 })

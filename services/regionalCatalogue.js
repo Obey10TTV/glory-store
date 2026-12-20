@@ -37,7 +37,6 @@ const launchTypes = new Map([
   `6a1aec0cfab7706bebb46e${suffix}`, { category, productType },
 ]))
 const sourceIds = [...launchTypes.keys()]
-const nigeriaPreviewTypes = new Set(['Gua Sha & Face Rollers', 'Brush'])
 
 // Bank of Canada indicative rates for 2026-11-27. Preview prices are rounded to minor units.
 const previewMarkets = [
@@ -118,27 +117,13 @@ const syncRegionalCatalogue = async () => {
     sources = await findSources()
   }
 
-  const nigeriaSources = sources.filter(source => {
-    const original = launchTypes.get(String(source._id))
-    return original?.category === 'Tools & Accessories' && source.category === original.category
-      && source.productType === original.productType && nigeriaPreviewTypes.has(original.productType)
-  })
-  const operations = previewMarkets.flatMap(market => {
-    const marketSources = market.marketCode === 'NG' ? nigeriaSources : sources
-    return marketSources.map(source => previewOperation(source, market))
-  })
+  const operations = previewMarkets.flatMap(market => sources.map(source => previewOperation(source, market)))
   if (operations.length) await Product.bulkWrite(operations)
 
-  await Promise.all([
-    Product.updateMany({
-      marketCode: { $in: ['US', 'CA'] },
-      catalogueReferenceId: { $in: sourceIds, $nin: sources.map(source => source._id) }
-    }, { $set: { planVisibilityStatus: 'paused' } }),
-    Product.updateMany({
-      marketCode: 'NG',
-      catalogueReferenceId: { $in: sourceIds, $nin: nigeriaSources.map(source => source._id) }
-    }, { $set: { planVisibilityStatus: 'paused' } })
-  ])
+  await Product.updateMany({
+    marketCode: { $in: previewMarkets.map(market => market.marketCode) },
+    catalogueReferenceId: { $in: sourceIds, $nin: sources.map(source => source._id) }
+  }, { $set: { planVisibilityStatus: 'paused' } })
 }
 
 module.exports = { syncRegionalCatalogue }
