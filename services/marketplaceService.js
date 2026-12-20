@@ -89,6 +89,9 @@ const getMarketDefinition = (marketCode) => {
   return marketDefinitions[code]
 }
 
+// Nigeria only publishes catalogue entries priced for the naira marketplace.
+const nigeriaCatalogueFilter = (marketCode) => marketCode === 'NG' ? { currency: marketDefinitions.NG.currency } : {}
+
 const PROMOTION_TERMS_VERSION = '2026-11-29'
 const isBillingProviderEnabled = (provider) => provider === 'stripe' && Boolean(process.env.STRIPE_SECRET_KEY)
 
@@ -409,6 +412,7 @@ module.exports = {
   getSellerPlan,
   getSellerPlans,
   normalizeMarketCode,
+  nigeriaCatalogueFilter,
   normalizePaymentMethods,
   orderValueToMethodCode,
   pricePromotionForSeller

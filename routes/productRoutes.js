@@ -14,6 +14,7 @@ const {
   getEffectiveSellerPlan,
   getMarketplaceConfig,
   normalizeMarketCode,
+  nigeriaCatalogueFilter,
   normalizePaymentMethods
 } = require('../services/marketplaceService')
 const { enforceSellerPlanVisibility } = require('../services/sellerPlanEnforcementService')
@@ -103,6 +104,7 @@ router.get('/', async (req, res) => {
     if (req.query.market === 'all' && q) query.marketCode = { $in: MARKET_CODES }
     else if (req.query.market) query.marketCode = normalizeMarketCode(req.query.market, 'GB')
     else query.marketCode = { $ne: 'NG' }
+    Object.assign(query, nigeriaCatalogueFilter(query.marketCode))
     if (q) Object.assign(query, matchSearchWords(q, catalogueSearchFields))
     if (req.query.productType) {
       const productType = canonicalizeProductType(category, req.query.productType)
@@ -152,7 +154,8 @@ router.get('/', async (req, res) => {
         approvalStatus: 'approved',
         planVisibilityStatus: { $ne: 'paused' },
         category: { $in: BEAUTY_CATEGORIES },
-        ...(query.marketCode ? { marketCode: query.marketCode } : {})
+        marketCode: query.marketCode,
+        ...nigeriaCatalogueFilter(query.marketCode)
       }),
       Product.distinct('brand', facetQuery),
       Product.distinct('productType', facetQuery)
@@ -180,6 +183,7 @@ router.get('/suggestions', async (req, res) => {
       : normalizeMarketCode(req.query.market, 'GB')
     const base = {
       marketCode,
+      ...nigeriaCatalogueFilter(marketCode),
       approvalStatus: 'approved',
       planVisibilityStatus: { $ne: 'paused' },
       category: { $in: BEAUTY_CATEGORIES }
@@ -222,13 +226,17 @@ router.get('/mine', protect, seller, async (req, res) => {
 // GET SINGLE PRODUCT - Public
 router.get('/:id', async (req, res) => {
   try {
+    const nigeriaRequested = normalizeMarketCode(req.query.market, 'GB') === 'NG'
     const product = await Product.findOne({
       _id: req.params.id,
+      ...(nigeriaRequested && { marketCode: 'NG', ...nigeriaCatalogueFilter('NG') }),
       approvalStatus: 'approved',
       category: { $in: BEAUTY_CATEGORIES },
       planVisibilityStatus: { $ne: 'paused' }
     }).populate('seller', publicSellerFields)
-    if (!product || (product.marketCode === 'NG' && !getOpenMarketCodes().includes('NG'))) {
+    if (!product || (product.marketCode === 'NG' && (
+      !getOpenMarketCodes().includes('NG') || product.currency !== nigeriaCatalogueFilter('NG').currency
+    ))) {
       return res.status(404).json({ message: 'Product not found' })
     }
     res.json(withoutStockProductImages(product))

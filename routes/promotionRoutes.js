@@ -13,6 +13,7 @@ const {
   getPromotionPlans,
   getPromotionTier,
   normalizeMarketCode,
+  nigeriaCatalogueFilter,
   pricePromotionForSeller
 } = require('../services/marketplaceService')
 const {
@@ -77,7 +78,7 @@ router.get('/homepage', async (req, res) => {
       .limit(limit)
       .populate({
         path: 'listing',
-        match: { ...visibleListings, marketCode, countInStock: { $gt: 0 } },
+        match: { ...visibleListings, marketCode, ...nigeriaCatalogueFilter(marketCode), countInStock: { $gt: 0 } },
         select: storefrontProductFields + ' seller approvalStatus',
         populate: {
           path: 'seller',
@@ -127,7 +128,7 @@ router.get('/storefront/:sellerId', async (req, res) => {
     const marketCode = normalizeMarketCode(req.query.market, 'GB')
     const page = Math.min(1000, Math.max(1, Number.parseInt(req.query.page, 10) || 1))
     const limit = 24
-    const filter = { ...visibleListings, seller: sellerId, marketCode }
+    const filter = { ...visibleListings, seller: sellerId, marketCode, ...nigeriaCatalogueFilter(marketCode) }
     const now = new Date()
     const [firstProduct, total, products, campaigns] = await Promise.all([
       Product.findOne(filter).select('brand seller')
