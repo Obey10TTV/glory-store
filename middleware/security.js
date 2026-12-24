@@ -808,7 +808,7 @@ const validateSellerProfile = [
     .withMessage('Unsupported payment method'),
   body('marketCode')
     .optional()
-    .isIn(['GB', 'US', 'CA'])
+    .isIn(['GB', 'US', 'CA', 'NG'])
     .withMessage('Choose an available Glory market'),
   body('submitForReview')
     .optional()

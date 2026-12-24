@@ -998,6 +998,9 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
     const requestedMarketCode = Object.prototype.hasOwnProperty.call(req.body, 'marketCode')
       ? normalizeMarketCode(req.body.marketCode, currentMarketCode)
       : currentMarketCode
+    if (requestedMarketCode !== currentMarketCode && user.sellerProfile.verificationStatus === 'verified') {
+      return res.status(409).json({ message: 'Your verified store country is fixed. Contact Glory support to request a change.' })
+    }
     if (Object.hasOwn(req.body, 'storefrontImage')) {
       if (req.body.storefrontImage === null) {
         user.sellerProfile.storefrontImageUrl = ''

@@ -126,6 +126,10 @@ test('seller evidence is validated, stored privately, and downloadable only by a
   assert.equal((await approved.json()).sellerProfile.verificationStatus, 'verified')
   assert.equal((await (await reviewStatus()).json()).sellerProfile.verificationStatus, 'verified')
 
+  const changeMarket = await write(base + '/api/users/seller-profile', 'PUT', 'seller', { marketCode: 'NG' })
+  assert.equal(changeMarket.status, 409)
+  assert.equal(seller.sellerProfile.marketCode, 'GB')
+
   // Sellers already stuck on the old pending state can reopen their completed review.
   seller.sellerProfile.verificationStatus = 'pending'
   assert.equal((await (await reviewStatus()).json()).sellerProfile.verificationStatus, 'verified')
