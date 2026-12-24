@@ -42,7 +42,8 @@ const sourceIds = [...launchTypes.keys()]
 const previewMarkets = [
   { marketCode: 'US', currency: 'USD', rate: 1.8669 / 1.4247 },
   { marketCode: 'CA', currency: 'CAD', rate: 1.8669 },
-  { marketCode: 'NG', currency: 'NGN' }
+  // Indicative GBP/NGN reference, 24 December 2026 (exchangerate.guru), rounded to whole naira.
+  { marketCode: 'NG', currency: 'NGN', rate: 1792 }
 ]
 
 const previewId = (sourceId, marketCode) => new Types.ObjectId(
@@ -50,7 +51,7 @@ const previewId = (sourceId, marketCode) => new Types.ObjectId(
 )
 
 const previewOperation = (source, { marketCode, currency, rate }) => {
-  const convert = amount => rate ? Math.round(amount * rate * 100) / 100 : null
+  const convert = amount => Math.round(amount * rate * 100) / 100
   return {
     updateOne: {
       filter: { _id: previewId(source._id, marketCode), catalogueReferenceId: source._id },
@@ -73,7 +74,7 @@ const previewOperation = (source, { marketCode, currency, rate }) => {
           variants: (source.variants || []).map(variant => ({
             name: variant.name,
             image: variant.image,
-            ...(rate && { price: convert(variant.price ?? source.price) }),
+            price: convert(variant.price ?? source.price),
             countInStock: 0
           })),
           marketCode,

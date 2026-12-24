@@ -82,7 +82,7 @@ test('regional readiness requires assigned roles, independent decisions and the 
   const session = {}
 
   t.mock.method(User, 'findById', id => ({ select: async () => [manager, approver, owner, outsider].find(user => String(user._id) === id) }))
-  t.mock.method(Grant, 'find', query => ({ select: () => ({ lean: async () => assignments.get(String(query.account)) || [] }) }))
+  t.mock.method(Grant, 'find', query => ({ select: () => ({ lean: async () => (assignments.get(String(query.account)) || []).filter(grant => typeof query.role !== 'string' || grant.role === query.role) }) }))
   t.mock.method(Grant, 'exists', async query => assignments.get(String(query.account))?.some(grant => grant.role === query.role && grant.marketCode === query.marketCode))
   t.mock.method(Grant, 'findOneAndUpdate', async (query, update, options) => {
     assert.equal(options.session, session)
@@ -121,6 +121,29 @@ test('regional readiness requires assigned roles, independent decisions and the 
       body: body && JSON.stringify(body)
     }
   )
+  const Order = require('../models/order')
+  t.mock.method(Order, 'aggregate', async pipeline => {
+    const codes = pipeline[0].$match.marketCode.$in
+    assert.ok(codes.includes('NG'))
+    return [
+      { _id: { market: 'NG', currency: 'NGN' }, grossMerchandiseValuePence: 250000 },
+      { _id: { market: 'NG', currency: 'GBP' }, grossMerchandiseValuePence: 1000 },
+      { _id: { market: 'GB', currency: 'GBP' }, grossMerchandiseValuePence: 1200 }
+    ]
+  })
+  t.mock.method(User, 'aggregate', async () => [])
+  assert.equal((await request(outsider, '/summary')).status, 403)
+  assert.equal((await request(approver, '/summary')).status, 403)
+  const local = await (await request(manager, '/summary')).json()
+  assert.deepEqual(Object.keys(local.salesByMarket), ['NG'])
+  assert.equal(local.salesByMarket.NG.totalRevenue, 2500)
+  assert.equal(local.staff, undefined)
+  t.mock.method(AuditLog, 'aggregate', async () => [])
+  t.mock.method(User, 'find', () => ({ select: () => ({ lean: async () => [] }) }))
+  const global = await (await request(owner, '/summary')).json()
+  assert.equal(global.salesByMarket.GB.totalRevenue, 12)
+  assert.equal(global.salesByMarket.CA.currency, 'CAD')
+  assert.equal(global.salesByMarket.US.currency, 'USD')
   const path = '/NG/requirements/entity'
   const submit = { action: 'submit', reference: 'NG-REG-001', revision: 0 }
   assert.equal((await request(outsider)).status, 403)

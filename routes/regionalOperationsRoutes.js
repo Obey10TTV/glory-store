@@ -4,6 +4,7 @@ const Grant = require('../models/adminMarketGrant')
 const Requirement = require('../models/regionalRequirement')
 const AuditLog = require('../models/auditLog')
 const { administrativeMarketCodes, getOpenMarketCodes, setupMarkets } = require('../services/regionalOperations')
+const { getRegionalSales } = require('../services/regionalSales')
 const regionalSellerRoutes = require('./regionalSellerRoutes')
 
 const router = express.Router()
@@ -30,6 +31,37 @@ router.use(protect, (req, res, next) => {
 })
 
 router.use('/:market/sellers', regionalSellerRoutes)
+
+router.get('/summary', async (req, res) => {
+  try {
+    const owner = overview(req)
+    const grants = await Grant.find(owner ? {
+      revokedAt: null, expiresAt: { $gt: new Date() }, approvedBy: { $ne: null }
+    } : grantFilter(req.user, 'regional_manager')).select('account marketCode role expiresAt').lean()
+    const codes = owner ? administrativeMarketCodes : getOpenMarketCodes().filter(code => grants.some(grant => grant.marketCode === code))
+    if (!codes.length) return deny(res)
+    const { salesByMarket } = await getRegionalSales(codes)
+    if (!owner) return res.json({ salesByMarket })
+    const since = new Date(Date.now() - 30 * 86400000)
+    const actions = ['regional_seller_document_approved', 'regional_seller_document_rejected', 'regional_seller_verified', 'regional_requirement_verified', 'regional_requirement_changes_requested']
+    const activity = await AuditLog.aggregate([
+      { $match: { createdAt: { $gte: since }, marketCode: { $in: codes }, action: { $in: actions } } },
+      { $group: { _id: { actor: '$actor', market: '$marketCode', action: '$action' }, count: { $sum: 1 }, last: { $max: '$createdAt' } } }
+    ])
+    const names = await require('../models/user').find({ _id: { $in: grants.map(grant => grant.account) } }).select('name').lean()
+    const staff = grants.map(grant => {
+      const records = activity.filter(row => String(row._id.actor) === String(grant.account) && row._id.market === grant.marketCode)
+      const count = action => records.find(row => row._id.action === action)?.count || 0
+      return {
+        name: names.find(user => String(user._id) === String(grant.account))?.name || 'Regional account',
+        marketCode: grant.marketCode, role: grant.role, expiresAt: grant.expiresAt,
+        approved: count('regional_seller_document_approved'), rejected: count('regional_seller_document_rejected'),
+        verified: count('regional_seller_verified'), decisions: count('regional_requirement_verified') + count('regional_requirement_changes_requested')
+      }
+    })
+    return res.json({ salesByMarket, staff })
+  } catch { return unavailable(res) }
+})
 
 router.get('/', async (req, res) => {
   try {

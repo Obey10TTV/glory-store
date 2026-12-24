@@ -12,6 +12,7 @@ const cloudinary = require('cloudinary').v2
 const { protect, admin, superAdmin } = require('../middleware/auth')
 const { aggregateOrderStatus, recordConfirmedRefund, releaseOrderInventory } = require('../services/orderService')
 const { getSellerActivationStatus, canSellAfterActivation } = require('../services/sellerActivation')
+const { getRegionalSales } = require('../services/regionalSales')
 const { getMarketplaceConfig } = require('../services/marketplaceService')
 const { enforceSellerPlanVisibility } = require('../services/sellerPlanEnforcementService')
 const { sendOrderStatusEmail } = require('../utils/email')
@@ -220,38 +221,11 @@ router.get('/stats', protect, admin, async (req, res) => {
       $expr: { $lte: ['$countInStock', '$lowStockThreshold'] }
     })
     const privacyRequests = await User.countDocuments({ 'privacy.deletionStatus': 'pending' })
-    const marketplaceMoney = await Order.aggregate([
-      { $match: { isPaid: true } },
-      {
-        $group: {
-          _id: null,
-          grossMerchandiseValuePence: {
-            $sum: {
-              $ifNull: [
-                '$totalPricePence',
-                { $round: [{ $multiply: ['$totalPrice', 100] }, 0] }
-              ]
-            }
-          },
-          platformCommissionPence: { $sum: { $ifNull: ['$platformFeeTotalPence', 0] } },
-          processorFeePence: { $sum: { $ifNull: ['$processorFeePence', 0] } },
-          platformNetPence: { $sum: { $ifNull: ['$platformNetPence', 0] } }
-        }
-      }
-    ])
-    const activationMoney = await User.aggregate([
-      { $match: { isSeller: true, 'sellerProfile.activationStatus': 'paid' } },
-      {
-        $group: {
-          _id: null,
-          sellerActivationRevenuePence: { $sum: '$sellerProfile.activationAmountPence' }
-        }
-      }
-    ])
-    const paidOrders = marketplaceMoney[0] || {}
-    const sellerActivationRevenuePence = activationMoney[0]?.sellerActivationRevenuePence || 0
+    const { marketplaceMoney, salesByMarket } = await getRegionalSales(['GB', 'US', 'CA', 'NG'])
+    const paidOrders = marketplaceMoney.find(entry => entry._id.market === 'GB' && entry._id.currency === 'GBP') || {}
     const grossMerchandiseValuePence = paidOrders.grossMerchandiseValuePence || 0
     const platformCommissionPence = paidOrders.platformCommissionPence || 0
+    const sellerActivationRevenuePence = salesByMarket.GB.platformFeesCollectedPence - platformCommissionPence
     const firstDay = new Date()
     firstDay.setUTCHours(0, 0, 0, 0)
     firstDay.setUTCDate(firstDay.getUTCDate() - 29)
@@ -275,6 +249,7 @@ router.get('/stats', protect, admin, async (req, res) => {
       activeDisputes,
       lowStockProducts,
       privacyRequests,
+      salesByMarket,
       totalRevenue: grossMerchandiseValuePence / 100,
       grossMerchandiseValuePence,
       platformCommissionPence,
