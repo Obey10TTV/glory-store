@@ -111,9 +111,14 @@ const getMarketplaceConfig = (marketCode) => {
   const nigeria = market.code === 'NG'
   const paystack = nigeria && require('./paystack').enabled()
   const paidServicesAvailable = market.billingProvider !== 'none'
+  const platformCommissionBps = readInteger(
+    nigeria ? process.env.NG_COMMISSION_BPS : process.env.PLATFORM_COMMISSION_BPS,
+    500,
+    { min: 0, max: 5000 }
+  )
   const directCheckoutEnabled = nigeria
     ? paystack && process.env.NG_CHECKOUT_ENABLED === 'true'
-    : paidServicesAvailable && process.env.GLORY_DIRECT_CHECKOUT === 'true'
+    : paidServicesAvailable && platformCommissionBps > 0 && process.env.GLORY_DIRECT_CHECKOUT === 'true'
       && isBillingProviderEnabled(market.billingProvider) && Boolean(process.env.STRIPE_WEBHOOK_SECRET)
   const activationPrefix = market.code === 'GB' ? '' : `${market.code}_`
   const activationFee = paidServicesAvailable ? readInteger(
@@ -139,11 +144,7 @@ const getMarketplaceConfig = (marketCode) => {
     sellerActivationBillingEnabled: isBillingProviderEnabled(market.billingProvider) && Boolean(process.env.STRIPE_WEBHOOK_SECRET),
     sellerActivationFeeMinor: activationFee,
     sellerActivationFeePence: activationFee,
-    platformCommissionBps: nigeria ? readInteger(process.env.NG_COMMISSION_BPS, 500, { min: 0, max: 5000 }) : paidServicesAvailable ? readInteger(
-      process.env.PLATFORM_COMMISSION_BPS,
-      0,
-      { min: 0, max: 5000 }
-    ) : 0,
+    platformCommissionBps,
     paymentMethods: nigeria ? [{ code: 'card', label: 'Paystack', enabled: directCheckoutEnabled }] : market.servicePaymentMethods.map((method) => ({
       ...method,
       enabled: isBillingProviderEnabled(market.billingProvider)

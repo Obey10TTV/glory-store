@@ -35,7 +35,7 @@ test('pausing Nigeria rejects explicit Nigerian requests while other markets sta
 
 test('Nigeria opens for free listings by default even when other markets have checkout enabled', t => {
   for (const [key, value] of Object.entries({
-    GLORY_NIGERIA_ENABLED: undefined, GLORY_DIRECT_CHECKOUT: 'true', STRIPE_SECRET_KEY: 'test-key',
+    PLATFORM_COMMISSION_BPS: undefined, GLORY_NIGERIA_ENABLED: undefined, GLORY_DIRECT_CHECKOUT: 'true', STRIPE_SECRET_KEY: 'test-key',
     STRIPE_WEBHOOK_SECRET: 'test-webhook', NG_SELLER_ACTIVATION_FEE_MINOR: '50000'
   })) {
     const previous = process.env[key]
@@ -52,6 +52,12 @@ test('Nigeria opens for free listings by default even when other markets have ch
   requireOpenMarket({ query: { market: 'NG' } }, {}, () => { allowed = true })
   assert.equal(allowed, true)
 
+  for (const code of ['GB', 'US', 'CA']) {
+    assert.equal(getMarketplaceConfig(code).platformCommissionBps, 500)
+    assert.equal(getMarketplaceConfig(code).directCheckoutEnabled, true)
+  }
+  process.env.PLATFORM_COMMISSION_BPS = '0'
+  assert.equal(getMarketplaceConfig('GB').directCheckoutEnabled, false)
   const config = getMarketplaceConfig('NG')
   assert.equal(config.currency, 'NGN')
   assert.equal(config.directCheckoutEnabled, false)
@@ -238,4 +244,16 @@ test('a regional seller decision is confined to the assigned market and complete
   active = false
   assert.equal((await review('CA', address, approval)).status, 403)
   assert.deepEqual(audits, ['regional_seller_document_approved', 'regional_seller_verified'])
+})
+
+test('Stripe payout setup can precede checkout and requires an active in-market transfer capability', async () => {
+  const { getSellerCommerceStatus, updateConnectedAccountStatus } = require('../services/stripeMarketplaceService')
+  const user = { sellerProfile: { marketCode: 'GB', verificationStatus: 'verified' }, save: async () => {} }
+  const config = { ...getMarketplaceConfig('GB'), directCheckoutEnabled: false, sellerActivationBillingEnabled: true, sellerActivationRequired: false }
+  assert.equal((await getSellerCommerceStatus(user, config)).payouts.setupAvailable, true)
+  assert.equal((await getSellerCommerceStatus(user, { ...config, billingProvider: 'paystack' })).payouts.setupAvailable, false)
+  const account = { country: 'GB', details_submitted: true, charges_enabled: true, payouts_enabled: true, capabilities: { transfers: 'active' } }
+  assert.equal(await updateConnectedAccountStatus(user, account), 'active')
+  assert.equal(await updateConnectedAccountStatus(user, { ...account, country: 'CA' }), 'restricted')
+  assert.equal(await updateConnectedAccountStatus(user, { ...account, capabilities: { transfers: 'pending' } }), 'restricted')
 })

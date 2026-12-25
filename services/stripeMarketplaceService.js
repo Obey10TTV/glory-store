@@ -8,6 +8,7 @@ const updateConnectedAccountStatus = async (user, account) => {
   profile.stripeChargesEnabled = Boolean(account.charges_enabled)
   profile.stripePayoutsEnabled = Boolean(account.payouts_enabled)
   profile.payoutStatus = account.country === profile.marketCode && account.charges_enabled && account.payouts_enabled
+    && account.capabilities?.transfers === 'active'
     ? 'active'
     : account.details_submitted ? 'restricted' : 'pending'
   profile.payoutStatusUpdatedAt = new Date()
@@ -41,6 +42,7 @@ const getSellerCommerceStatus = async (user, marketplace) => {
       cancelAtPeriodEnd: Boolean(user.sellerProfile?.membershipCancelAtPeriodEnd)
     },
     payouts: {
+      setupAvailable: marketplace.billingProvider === 'stripe' && marketplace.sellerActivationBillingEnabled,
       status: user.sellerProfile?.payoutStatus || 'not_started',
       detailsSubmitted: Boolean(user.sellerProfile?.stripeDetailsSubmitted),
       chargesEnabled: Boolean(user.sellerProfile?.stripeChargesEnabled),

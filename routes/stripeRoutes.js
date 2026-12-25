@@ -373,11 +373,11 @@ router.get('/status', (req, res) => {
 
 router.get('/seller/status', protect, async (req, res) => {
   try {
-    const user = await User.findById(req.user._id)
+    const user = await User.findById(req.user._id).select('+sellerProfile.stripeAccountId')
     if (!user?.isSeller) return res.status(403).json({ message: 'Not authorized as seller' })
     const marketplace = getMarketplaceConfig(user.sellerProfile.marketCode)
 
-    if (stripe && user.sellerProfile.stripeAccountId) {
+    if (stripe && marketplace.billingProvider === 'stripe' && user.sellerProfile.stripeAccountId) {
       const account = await stripe.accounts.retrieve(user.sellerProfile.stripeAccountId)
       await updateConnectedAccountStatus(user, account)
     }
@@ -436,7 +436,7 @@ router.post('/seller/identity/session', protect, seller, async (req, res) => {
     const user = await User.findById(req.user._id)
       .select('+sellerProfile.identityVerification.sessionId')
     if (!user?.isSeller) return res.status(403).json({ message: 'Not authorized as seller' })
-    if (user.isEmailVerified === false || !user.twoFactor?.enabled) {
+    if (user.isEmailVerified !== true || !user.twoFactor?.enabled) {
       return res.status(403).json({ message: 'Verify your email and enable two-factor authentication first.' })
     }
 
@@ -979,7 +979,7 @@ router.post('/connect/onboard', protect, async (req, res) => {
     const user = await User.findById(req.user._id).select('+sellerProfile.stripeAccountId')
     if (!user?.isSeller) return res.status(403).json({ message: 'Not authorized as seller' })
     const marketplace = getMarketplaceConfig(user.sellerProfile.marketCode)
-    if (marketplace.billingProvider !== 'stripe' || !marketplace.directCheckoutEnabled) return res.status(409).json({ message: 'Seller payouts are unavailable in this marketplace.' })
+    if (marketplace.billingProvider !== 'stripe' || !marketplace.sellerActivationBillingEnabled) return res.status(409).json({ message: 'Seller payouts are unavailable in this marketplace.' })
     if (user.isEmailVerified === false || !user.twoFactor?.enabled) {
       return res.status(403).json({ message: 'Verify your email and enable two-factor authentication first' })
     }
@@ -1029,7 +1029,7 @@ router.post('/connect/onboard', protect, async (req, res) => {
 router.post('/initialize', protect, async (req, res) => {
   try {
     if (!stripe) {
-      return res.status(503).json({ message: 'UK card payments are not configured yet' })
+      return res.status(503).json({ message: 'Card payments are not configured yet' })
     }
 
     const order = await Order.findById(req.body.orderId)

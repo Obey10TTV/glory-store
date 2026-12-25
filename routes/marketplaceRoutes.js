@@ -74,6 +74,7 @@ router.get('/seller/status', protect, seller, async (req, res) => {
       currency: marketplace.currency,
       billingProvider: marketplace.billingProvider,
       directCheckoutEnabled: marketplace.directCheckoutEnabled,
+      platformCommissionBps: marketplace.platformCommissionBps,
       billingEnabled: marketplace.billingEnabled,
       promotionBillingEnabled: marketplace.promotionBillingEnabled,
       promotionTermsVersion: marketplace.promotionTermsVersion,
