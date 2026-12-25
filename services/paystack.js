@@ -39,8 +39,23 @@ const initialize = async ({ ref, amount, email, split }) => {
   return url.href
 }
 
-const signed = (raw, signature) => {
-  if (!enabled() || !Buffer.isBuffer(raw) || !/^[a-f0-9]{128}$/i.test(signature || '')) return false
+const signed = (raw, signature, header, now = Math.floor(Date.now() / 1000)) => {
+  if (!enabled() || !Buffer.isBuffer(raw)) return false
+  const secret = process.env.PAYSTACK_WEBHOOK_SECRET
+  if (header !== undefined || secret) {
+    if (!secret?.startsWith('whsec_') || typeof header !== 'string') return false
+    const parts = header.split(',').map(part => part.trim())
+    const times = parts.filter(part => part.startsWith('t='))
+    if (times.length !== 1 || !/^t=\d+$/.test(times[0])) return false
+    const timestamp = times[0].slice(2)
+    if (Math.abs(now - Number(timestamp)) > 300) return false
+    const expected = createHmac('sha512', secret).update(timestamp + '.').update(raw).digest()
+    return parts.some(part => {
+      const match = /^v1=whk_[a-zA-Z0-9_-]+:([a-f0-9]{128})$/.exec(part)
+      return match && timingSafeEqual(expected, Buffer.from(match[1], 'hex'))
+    })
+  }
+  if (!/^[a-f0-9]{128}$/i.test(signature || '')) return false
   const expected = createHmac('sha512', process.env.PAYSTACK_SECRET_KEY).update(raw).digest()
   return timingSafeEqual(expected, Buffer.from(signature, 'hex'))
 }

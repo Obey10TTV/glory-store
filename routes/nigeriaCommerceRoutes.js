@@ -156,7 +156,7 @@ router.post('/verify/:reference', protect, guarded(async (req, res) => {
 }))
 
 const webhook = guarded(async (req, res) => {
-  if (!paystack.signed(req.body, req.get('x-paystack-signature'))) return res.sendStatus(401)
+  if (!paystack.signed(req.body, req.get('x-paystack-signature'), req.get('paystack-signature'))) return res.sendStatus(401)
   const event = JSON.parse(req.body.toString())
   if (event.event === 'charge.success' && paystack.validReference(event.data?.reference)) {
     await settle(event.data.reference)

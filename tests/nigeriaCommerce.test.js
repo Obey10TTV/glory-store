@@ -16,12 +16,13 @@ const buyer = '605bcca50301b661a8a5d998'
 const setup = t => {
   const config = {
     NODE_ENV: 'test', NG_ADS_ENABLED: 'true', NG_CHECKOUT_ENABLED: 'true',
-    PAYSTACK_MODE: 'test', PAYSTACK_SECRET_KEY: 'sk_test_fixture', NG_COMMISSION_BPS: '500',
+    PAYSTACK_WEBHOOK_SECRET: undefined, PAYSTACK_MODE: 'test', PAYSTACK_SECRET_KEY: 'sk_test_fixture', NG_COMMISSION_BPS: '500',
     ['NG_PAYSTACK_SUBACCOUNT_' + seller.toUpperCase()]: 'ACCT_fixture'
   }
   for (const [key, value] of Object.entries(config)) {
     const previous = process.env[key]
-    process.env[key] = value
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
     t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous })
   }
 }
@@ -108,7 +109,7 @@ test('campaign requires approval and current terms, reserves a slot and verifies
   const signature = createHmac('sha512', process.env.PAYSTACK_SECRET_KEY).update(raw).digest('hex')
   assert.equal((await call(webhook, { body: raw, get: () => 'bad' })).code, 401)
   assert.equal(record.status, 'pending_payment')
-  for (let i = 0; i < 2; i++) assert.equal((await call(webhook, { body: raw, get: () => signature })).code, 200)
+  for (let i = 0; i < 2; i++) assert.equal((await call(webhook, { body: raw, get: name => name === 'x-paystack-signature' ? signature : undefined })).code, 200)
   assert.equal(record.status, 'scheduled')
   assert.equal(Promotion.findOneAndUpdate.mock.callCount(), 1)
 })
@@ -143,4 +144,20 @@ test('buyer payment requires the exact amount and NGN, and a replay cannot fulfi
   assert.equal(order.isPaid, true)
   assert.equal(order.status, 'Processing')
   assert.equal(order.save.mock.callCount(), 1)
+})
+
+test('Paystack signed ping verifies the raw body and timestamp and rejects legacy downgrade', async t => {
+  setup(t)
+  process.env.PAYSTACK_WEBHOOK_SECRET = 'whsec_fixture'
+  const raw = Buffer.from('{"event":"ping"}')
+  const now = Math.floor(Date.now() / 1000)
+  const signature = createHmac('sha512', process.env.PAYSTACK_WEBHOOK_SECRET).update(now + '.').update(raw).digest('hex')
+  const header = 't=' + now + ',v1=whk_old:' + '0'.repeat(128) + ',v1=whk_new:' + signature
+  const result = await call(webhook, { body: raw, get: name => name === 'paystack-signature' ? header : undefined })
+  assert.equal(result.code, 200)
+  assert.equal(paystack.signed(raw, null, header, now + 301), false)
+  assert.equal(paystack.signed(Buffer.from('{}'), null, header, now), false)
+  const legacy = createHmac('sha512', process.env.PAYSTACK_SECRET_KEY).update(raw).digest('hex')
+  assert.equal(paystack.signed(raw, legacy), false)
+  assert.equal(paystack.signed(raw, legacy, 'bad'), false)
 })
