@@ -53,6 +53,7 @@ const promotionSchema = new mongoose.Schema({
   },
   creativeReviewNote: { type: String, trim: true, maxlength: 300, default: '' },
   durationDays: { type: Number, required: true, min: 1, max: 31 },
+  reservedDays: { type: [Date], default: undefined, select: false },
   slotNumber: { type: Number, min: 1, max: 32 },
   status: {
     type: String,
@@ -78,18 +79,21 @@ const promotionSchema = new mongoose.Schema({
 
 promotionSchema.index({ marketCode: 1, placement: 1, status: 1, startsAt: 1, endsAt: 1 })
 promotionSchema.index({ seller: 1, listing: 1, status: 1, createdAt: -1 })
-// A slot can be booked again for a different campaign window. The service also
-// checks overlapping windows before allocation, while this index prevents two
-// requests from claiming the exact same slot and start date concurrently.
+// A single document claims all its UTC days atomically, including overlapping starts.
 promotionSchema.index(
-  { marketCode: 1, placement: 1, slotNumber: 1, startsAt: 1 },
-  { unique: true, sparse: true, name: 'promotion_slot_start_unique' }
+  { marketCode: 1, placement: 1, slotNumber: 1, reservedDays: 1 },
+  {
+    unique: true,
+    name: 'promotion_slot_day_unique',
+    partialFilterExpression: { slotNumber: { $exists: true }, reservedDays: { $exists: true } }
+  }
 )
 
 promotionSchema.set('toJSON', {
   transform: (doc, ret) => {
     delete ret.termsVersion
     delete ret.termsAcceptedAt
+    delete ret.reservedDays
     delete ret.paymentReservedAt
     delete ret.paymentReference
     delete ret.paymentIntentId

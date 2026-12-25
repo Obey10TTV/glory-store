@@ -290,6 +290,7 @@ const applyHomepagePromotionSession = async (session) => {
     promotion.status = 'cancelled'
     promotion.failureReason = 'The listing became ineligible after payment; the promotion payment was refunded.'
     promotion.slotNumber = undefined
+    promotion.reservedDays = undefined
     await promotion.save()
     return promotion
   }
@@ -821,6 +822,7 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
     if (existing?.status === 'active') {
       existing.status = 'expired'
       existing.slotNumber = undefined
+      existing.reservedDays = undefined
       await existing.save()
     }
     if (existing?.status === 'pending_payment' && !existing.paymentReference) {
@@ -842,6 +844,7 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
       existing.status = 'failed'
       existing.failureReason = 'The previous promotion payment session expired.'
       existing.slotNumber = undefined
+      existing.reservedDays = undefined
       await existing.save()
     }
 
@@ -941,6 +944,7 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
       promotion.status = promotion.creativeReviewStatus === 'approved' ? 'approved_for_payment' : 'failed'
       promotion.failureReason = 'The promotion payment session could not be created.'
       promotion.slotNumber = undefined
+      promotion.reservedDays = undefined
       await promotion.save().catch(() => undefined)
     }
     res.status(error.statusCode || 500).json({

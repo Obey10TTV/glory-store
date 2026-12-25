@@ -70,6 +70,8 @@ test('campaign requires approval and current terms, reserves a slot and verifies
     termsVersion: getMarketplaceConfig('NG').promotionTermsVersion }
   t.mock.method(Product, 'exists', async () => true)
   t.mock.method(Promotion, 'exists', async () => false)
+  t.mock.method(Promotion.collection, 'createIndex', async () => {})
+  t.mock.method(Promotion.collection, 'indexes', async () => [])
   t.mock.method(Promotion, 'updateMany', async () => {})
   t.mock.method(Promotion, 'find', query => ({ select: () => query.status === 'scheduled' ? [] : { lean: async () => [] } }))
   const book = handler('/promotions')

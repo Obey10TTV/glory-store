@@ -74,7 +74,7 @@ router.post('/promotions', protect, verifiedSeller, validatePromotionCheckout, h
   } catch (error) {
     await Promotion.updateOne(filter, {
       $set: { status: booking.creativeReviewStatus === 'approved' ? 'approved_for_payment' : 'failed' },
-      $unset: { slotNumber: 1 }
+      $unset: { slotNumber: 1, reservedDays: 1 }
     })
     throw error
   }
@@ -92,7 +92,7 @@ router.put('/promotions/:id/cancel', protect, verifiedSeller, guarded(async (req
     const payment = await settle(campaign.paymentReference, req.user._id)
     if (payment.status !== 'pending_payment') fail('Payment confirmed. Contact Glory support to request cancellation.')
   }
-  const booking = await Promotion.findOneAndUpdate({ ...filter, status: campaign.status }, { $set: { status: 'cancelled' }, $unset: { slotNumber: 1 } })
+  const booking = await Promotion.findOneAndUpdate({ ...filter, status: campaign.status }, { $set: { status: 'cancelled' }, $unset: { slotNumber: 1, reservedDays: 1 } })
   if (!booking) fail('For a paid campaign, contact Glory support.')
   res.json({ status: 'cancelled' })
 }))

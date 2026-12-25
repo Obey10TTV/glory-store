@@ -36,10 +36,51 @@ test('an approved draft expires by its payment reservation time', async t => {
   const update = t.mock.method(Promotion, 'updateMany', async () => ({}))
   await releaseExpiredPromotionSlots(new Date('2026-11-30T12:00:00Z'))
   const [filter] = update.mock.calls[1].arguments
+  for (const call of update.mock.calls) {
+    assert.deepEqual(call.arguments[1].$unset, { slotNumber: 1, reservedDays: 1 })
+  }
   const threshold = new Date('2026-11-30T11:25:00Z')
   assert.equal(filter.status, 'pending_payment')
   assert.deepEqual(filter.$or, [
     { paymentReservedAt: { $lte: threshold } },
     { paymentReservedAt: { $exists: false }, createdAt: { $lte: threshold } }
   ])
+})
+
+test('overlapping starts compete for the last space, while an adjacent booking can reuse it', async t => {
+  const Promotion = require('../models/promotion')
+  const { reserveHomepagePromotion } = require('../services/promotionService')
+  const previous = process.env.GB_HERO_CAPACITY
+  process.env.GB_HERO_CAPACITY = '1'
+  t.after(() => {
+    if (previous === undefined) delete process.env.GB_HERO_CAPACITY
+    else process.env.GB_HERO_CAPACITY = previous
+  })
+  const claims = new Set()
+  t.mock.method(Promotion.collection, 'createIndex', async (keys, options) => {
+    assert.equal(options.unique, true)
+    assert.deepEqual(keys, { marketCode: 1, placement: 1, slotNumber: 1, reservedDays: 1 })
+  })
+  t.mock.method(Promotion.collection, 'indexes', async () => [])
+  t.mock.method(Promotion, 'updateMany', async () => ({}))
+  // Both requests see an empty schedule before the unique index arbitrates the writes.
+  t.mock.method(Promotion, 'find', query => ({
+    select: () => query.status === 'scheduled' ? [] : { lean: async () => [] }
+  }))
+  t.mock.method(Promotion, 'create', async data => {
+    const keys = data.reservedDays.map(day => day.toISOString())
+    if (keys.some(key => claims.has(key))) throw Object.assign(new Error('Duplicate'), { code: 11000 })
+    keys.forEach(key => claims.add(key))
+    return data
+  })
+  const book = startDate => reserveHomepagePromotion({
+    marketCode: 'GB', placement: 'homepage_hero', durationDays: 7
+  }, { startDate })
+  const results = await Promise.all([book('2099-01-01'), book('2099-01-04')])
+  assert.equal(results.filter(Boolean).length, 1)
+  const winner = results.find(Boolean)
+  assert.equal(winner.reservedDays.length, 7)
+  assert.equal(winner.reservedDays[0].getTime(), winner.startsAt.getTime())
+  assert.equal(await book(winner.reservedDays[6].toISOString().slice(0, 10)), null)
+  assert.ok(await book(winner.endsAt.toISOString().slice(0, 10)))
 })

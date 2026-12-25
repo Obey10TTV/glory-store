@@ -103,20 +103,20 @@ const releaseExpiredPromotionSlots = async (now = new Date()) => {
   await Promise.all([
     Promotion.updateMany(
       { status: { $in: ['active', 'scheduled'] }, endsAt: { $lte: now } },
-      { $set: { status: 'expired' }, $unset: { slotNumber: 1 } }
+      { $set: { status: 'expired' }, $unset: { slotNumber: 1, reservedDays: 1 } }
     ),
     Promotion.updateMany(
       { ...expiredReservation, creativeReviewStatus: 'approved' },
       {
         $set: { status: 'approved_for_payment', failureReason: 'The payment reservation expired. Choose another available date to continue.' },
-        $unset: { slotNumber: 1 }
+        $unset: { slotNumber: 1, reservedDays: 1 }
       }
     ),
     Promotion.updateMany(
       { ...expiredReservation, creativeReviewStatus: { $ne: 'approved' } },
       {
         $set: { status: 'failed', failureReason: 'The promotion payment reservation expired.' },
-        $unset: { slotNumber: 1 }
+        $unset: { slotNumber: 1, reservedDays: 1 }
       }
     )
   ])
@@ -147,6 +147,7 @@ const runPromotionMaintenance = async (now = new Date()) => {
 const reserveCampaignSlot = async ({ promotionData, existingPromotionId, startDate, termsVersion, price }) => {
   const now = new Date()
   await runPromotionMaintenance(now)
+  await ensurePromotionSchedulingIndexes()
   const reservation = { paymentReservedAt: now, termsVersion, termsAcceptedAt: now }
   const marketCode = promotionData.marketCode || 'GB'
   const placement = promotionData.placement || 'homepage_featured'
@@ -154,7 +155,10 @@ const reserveCampaignSlot = async ({ promotionData, existingPromotionId, startDa
   const window = createCampaignWindow({ startDate, durationDays: promotionData.durationDays, now })
   if (!window) return null
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  const reservedDays = Array.from({ length: promotionData.durationDays }, (_, day) =>
+    new Date(window.startsAt.getTime() + day * DAY_MS)
+  )
+  for (let attempt = 0; attempt < capacity; attempt += 1) {
     const occupied = await getOccupiedPromotions({
       marketCode,
       placement,
@@ -169,7 +173,7 @@ const reserveCampaignSlot = async ({ promotionData, existingPromotionId, startDa
         const reserved = await Promotion.findOneAndUpdate(
           { _id: existingPromotionId, status: 'approved_for_payment', slotNumber: { $exists: false } },
           { $set: {
-            slotNumber, status: 'pending_payment', ...window, ...reservation, failureReason: '',
+            slotNumber, reservedDays, status: 'pending_payment', ...window, ...reservation, failureReason: '',
             baseAmountPence: price.baseFeePence,
             discountPence: price.discountPence,
             amountPence: price.feePence,
@@ -180,7 +184,7 @@ const reserveCampaignSlot = async ({ promotionData, existingPromotionId, startDa
         if (reserved) return reserved
         return null
       }
-      return await Promotion.create({ ...promotionData, ...window, ...reservation, slotNumber, status: 'pending_payment' })
+      return await Promotion.create({ ...promotionData, ...window, ...reservation, slotNumber, reservedDays, status: 'pending_payment' })
     } catch (error) {
       if (error?.code !== 11000) throw error
     }
@@ -211,20 +215,31 @@ const reserveApprovedPromotion = async (promotionId, schedule) => {
   })
 }
 
-const ensurePromotionSchedulingIndexes = async () => {
+let schedulingIndexes
+const ensurePromotionSchedulingIndexes = () => {
+  if (!schedulingIndexes) {
+    schedulingIndexes = prepareSchedulingIndexes().catch(error => {
+      schedulingIndexes = undefined
+      throw error
+    })
+  }
+  return schedulingIndexes
+}
+
+const prepareSchedulingIndexes = async () => {
+  const [keys, options] = Promotion.schema.indexes().find(([, index]) => index.name === 'promotion_slot_day_unique')
+  await Promotion.collection.createIndex(keys, options)
   const indexes = await Promotion.collection.indexes()
-  const legacyIndex = indexes.find((index) => (
-    index.unique
-    && index.key?.marketCode === 1
-    && index.key?.placement === 1
-    && index.key?.slotNumber === 1
-    && !Object.prototype.hasOwnProperty.call(index.key, 'startsAt')
-  ))
-  if (legacyIndex) await Promotion.collection.dropIndex(legacyIndex.name)
-  await Promotion.collection.createIndex(
-    { marketCode: 1, placement: 1, slotNumber: 1, startsAt: 1 },
-    { unique: true, sparse: true, name: 'promotion_slot_start_unique' }
-  )
+  for (const index of indexes) {
+    if (!index.unique || index.key?.marketCode !== 1 || index.key?.placement !== 1 || index.key?.slotNumber !== 1) continue
+    const legacy = Object.keys(index.key).length === 3 || index.name === 'promotion_slot_start_unique'
+    if (!legacy) continue
+    try {
+      await Promotion.collection.dropIndex(index.name)
+    } catch (error) {
+      if (error.code !== 27) throw error
+    }
+  }
 }
 
 module.exports = {
