@@ -123,3 +123,21 @@ test('confirmed refunds cannot exceed the remaining paid value', () => {
     recordedBy: 'admin-id'
   }), /remaining paid order value/)
 })
+
+test('Stripe refunds must match the original payment, currency, amount and completed status', async () => {
+  const verify = require('../services/verifyOrderRefund')
+  const order = {
+    marketCode: 'CA', paymentMethod: 'Stripe', currency: 'CAD', isPaid: true,
+    paymentResult: { id: 'pi_example' }, refunds: []
+  }
+  const refund = { id: 're_example', payment_intent: 'pi_example', currency: 'cad', amount: 1250, status: 'succeeded' }
+  const check = changes => verify(order, refund.id, 12.50, {
+    refunds: { retrieve: async () => ({ ...refund, ...changes }) }
+  })
+  assert.equal(await check({}), true)
+  for (const changes of [{ status: 'pending' }, { payment_intent: 'pi_other' }, { currency: 'usd' }, { amount: 1251 }]) {
+    assert.equal(await check(changes), false)
+  }
+  order.refunds.push({ providerReference: refund.id })
+  assert.equal(await check({}), false)
+})

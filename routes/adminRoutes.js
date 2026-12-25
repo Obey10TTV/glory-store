@@ -10,6 +10,7 @@ const AuditLog = require('../models/auditLog')
 const Promotion = require('../models/promotion')
 const cloudinary = require('cloudinary').v2
 const { protect, admin, superAdmin } = require('../middleware/auth')
+const verifyOrderRefund = require('../services/verifyOrderRefund')
 const { aggregateOrderStatus, recordConfirmedRefund, releaseOrderInventory } = require('../services/orderService')
 const { getSellerActivationStatus, canSellAfterActivation } = require('../services/sellerActivation')
 const { getRegionalSales } = require('../services/regionalSales')
@@ -553,8 +554,8 @@ router.put('/orders/:id/cancellation', protect, admin, async (req, res) => {
         await releaseOrderInventory(order, session)
         const remaining = Math.max(0, Number(order.totalPrice) - Number(order.refundedAmount || 0))
         if (remaining > 0) {
-          if (order.marketCode === 'NG' && !await require('../services/paystack').verifyRefund(order, providerReference, Math.round(remaining * 100))) {
-            throw Object.assign(new Error('A matching processed Paystack refund is required.'), { statusCode: 409 })
+          if (!await verifyOrderRefund(order, providerReference, Math.round(remaining * 100) / 100)) {
+            throw Object.assign(new Error('A matching completed refund from the payment provider is required.'), { statusCode: 409 })
           }
           recordConfirmedRefund(order, {
             amount: remaining, providerReference,
@@ -609,8 +610,8 @@ router.put('/orders/:id/dispute', protect, admin, async (req, res) => {
     const order = await Order.findById(req.params.id).populate('buyer', 'name email')
     if (!order || !order.dispute?.openedAt) return res.status(404).json({ message: 'Dispute not found' })
     if (refundAmount > 0) {
-      if (order.marketCode === 'NG' && !await require('../services/paystack').verifyRefund(order, providerReference, Math.round(refundAmount * 100))) {
-        return res.status(409).json({ message: 'A matching processed Paystack refund is required.' })
+      if (!await verifyOrderRefund(order, providerReference, refundAmount)) {
+        return res.status(409).json({ message: 'A matching completed refund from the payment provider is required.' })
       }
       recordConfirmedRefund(order, {
         amount: refundAmount, providerReference,
