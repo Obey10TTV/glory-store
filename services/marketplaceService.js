@@ -98,20 +98,23 @@ const isBillingProviderEnabled = (provider) => provider === 'stripe' && Boolean(
 const getSellerAcceptedPaymentMethods = (marketCode) => {
   const market = getMarketDefinition(marketCode)
   if (market.code === 'NG') return []
-  const cryptoPaymentsEnabled = process.env.CRYPTO_SELLER_PAYMENTS_ENABLED === 'true'
   const methods = [
     { code: 'card', label: 'Card or payment link', description: 'Use the seller\'s trusted provider link for Visa, Mastercard or another supported card.' },
     { code: 'bank_transfer', label: 'Bank transfer', description: 'Agree account details and delivery only inside the Glory conversation.' },
     { code: 'cash_on_delivery', label: 'Pay on collection or delivery', description: 'Only where the seller clearly offers it and the handover is safe.' }
   ]
-  if (cryptoPaymentsEnabled) methods.push({ code: 'crypto', label: 'Crypto', description: 'Seller arranged. Confirm the network and amount carefully because transfers may be irreversible.' })
   return methods
 }
 
 const getMarketplaceConfig = (marketCode) => {
   const market = getMarketDefinition(marketCode)
+  const nigeria = market.code === 'NG'
+  const paystack = nigeria && require('./paystack').enabled()
   const paidServicesAvailable = market.billingProvider !== 'none'
-  const directCheckoutEnabled = paidServicesAvailable && process.env.GLORY_DIRECT_CHECKOUT === 'true'
+  const directCheckoutEnabled = nigeria
+    ? paystack && process.env.NG_CHECKOUT_ENABLED === 'true'
+    : paidServicesAvailable && process.env.GLORY_DIRECT_CHECKOUT === 'true'
+      && isBillingProviderEnabled(market.billingProvider) && Boolean(process.env.STRIPE_WEBHOOK_SECRET)
   const activationPrefix = market.code === 'GB' ? '' : `${market.code}_`
   const activationFee = paidServicesAvailable ? readInteger(
     process.env[`${activationPrefix}SELLER_ACTIVATION_FEE_MINOR`] ?? (market.code === 'GB' ? process.env.SELLER_ACTIVATION_FEE_PENCE : undefined),
@@ -128,20 +131,20 @@ const getMarketplaceConfig = (marketCode) => {
     directCheckoutEnabled,
     currency: market.currency,
     currencyName: market.currencyName,
-    billingProvider: market.billingProvider,
-    billingEnabled: isBillingProviderEnabled(market.billingProvider),
-    promotionBillingEnabled: isBillingProviderEnabled(market.billingProvider) && Boolean(process.env.STRIPE_WEBHOOK_SECRET),
+    billingProvider: nigeria ? 'paystack' : market.billingProvider,
+    billingEnabled: nigeria ? paystack : isBillingProviderEnabled(market.billingProvider),
+    promotionBillingEnabled: nigeria ? paystack && process.env.NG_ADS_ENABLED === 'true' : isBillingProviderEnabled(market.billingProvider) && Boolean(process.env.STRIPE_WEBHOOK_SECRET),
     promotionTermsVersion: PROMOTION_TERMS_VERSION,
     sellerActivationRequired: activationFee > 0 && process.env[`${activationPrefix}SELLER_ACTIVATION_REQUIRED`] !== 'false',
     sellerActivationBillingEnabled: isBillingProviderEnabled(market.billingProvider) && Boolean(process.env.STRIPE_WEBHOOK_SECRET),
     sellerActivationFeeMinor: activationFee,
     sellerActivationFeePence: activationFee,
-    platformCommissionBps: paidServicesAvailable ? readInteger(
+    platformCommissionBps: nigeria ? readInteger(process.env.NG_COMMISSION_BPS, 500, { min: 0, max: 5000 }) : paidServicesAvailable ? readInteger(
       process.env.PLATFORM_COMMISSION_BPS,
       0,
       { min: 0, max: 5000 }
     ) : 0,
-    paymentMethods: market.servicePaymentMethods.map((method) => ({
+    paymentMethods: nigeria ? [{ code: 'card', label: 'Paystack', enabled: directCheckoutEnabled }] : market.servicePaymentMethods.map((method) => ({
       ...method,
       enabled: isBillingProviderEnabled(market.billingProvider)
     })),
@@ -252,6 +255,7 @@ const getSellerPlan = (code, marketCode) => (
 )
 
 const promotionPrices = {
+  NG: { spotlight7: 500000, spotlight30: 1500000, video7: 1500000, video30: 4500000, hero7: 2500000 },
   GB: { spotlight7: 8900, spotlight30: 24900, video7: 19900, video30: 54900, hero7: 35000 },
   US: { spotlight7: 9900, spotlight30: 27900, video7: 24900, video30: 69900, hero7: 45000 },
   CA: { spotlight7: 12900, spotlight30: 34900, video7: 31900, video30: 84900, hero7: 60000 }
@@ -271,7 +275,7 @@ const getPromotionTier = (placement, planCode) => {
 
 const getPromotionPlans = (marketCode) => {
   const market = getMarketDefinition(marketCode)
-  if (market.billingProvider === 'none') return []
+  if (!promotionPrices[market.code]) return []
   const prices = promotionPrices[market.code]
   const buildPlan = ({ code, placement, label, description, amount, durationDays, recommended = false }) => ({
     code,
@@ -282,7 +286,7 @@ const getPromotionPlans = (marketCode) => {
     feePence: amount,
     currency: market.currency,
     marketCode: market.code,
-    billingProvider: market.billingProvider,
+    billingProvider: market.code === 'NG' ? 'paystack' : market.billingProvider,
     durationDays,
     recommended,
     tier: getPromotionTier(placement, code),
@@ -392,7 +396,7 @@ const getPublicMarkets = (codes = MARKET_CODES) => codes.map((code) => {
     locale: market.locale,
     currency: market.currency,
     currencyName: market.currencyName,
-    billingProvider: market.billingProvider
+    billingProvider: market.code === 'NG' ? 'paystack' : market.billingProvider
   }
 })
 

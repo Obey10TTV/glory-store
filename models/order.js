@@ -91,7 +91,7 @@ const orderSchema = new mongoose.Schema({
   paymentMethod: {
     type: String,
     required: true,
-    enum: ['Stripe', 'PayOnDelivery', 'Crypto']
+    enum: ['Stripe', 'PayOnDelivery', 'Crypto', 'Paystack']
   },
   paymentResult: {
     id: String,
@@ -99,9 +99,10 @@ const orderSchema = new mongoose.Schema({
     update_time: String,
     reference: String
   },
+  paystackSubaccount: { type: String, select: false },
   paymentReference: { type: String, trim: true, index: true, sparse: true },
-  marketCode: { type: String, enum: ['GB', 'US', 'CA'], default: 'GB' },
-  currency: { type: String, enum: ['GBP', 'USD', 'CAD'], default: 'GBP' },
+  marketCode: { type: String, enum: ['GB', 'US', 'CA', 'NG'], default: 'GB' },
+  currency: { type: String, enum: ['GBP', 'USD', 'CAD', 'NGN'], default: 'GBP' },
   itemsPricePence: { type: Number, required: true, default: 0, min: 0 },
   shippingPricePence: { type: Number, required: true, default: 0, min: 0 },
   totalPricePence: { type: Number, required: true, default: 0, min: 0 },
@@ -141,7 +142,7 @@ const orderSchema = new mongoose.Schema({
   refunds: { type: [refundSchema], default: [] },
   dispute: { type: disputeSchema, default: undefined },
   supportNotes: { type: [supportNoteSchema], default: [] }
-}, { timestamps: true })
+}, { timestamps: true, optimisticConcurrency: true })
 
 orderSchema.index({ buyer: 1, idempotencyKey: 1 }, { unique: true, sparse: true })
 orderSchema.index({ 'orderItems.seller': 1, createdAt: -1 })

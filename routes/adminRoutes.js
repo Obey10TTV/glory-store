@@ -553,6 +553,9 @@ router.put('/orders/:id/cancellation', protect, admin, async (req, res) => {
         await releaseOrderInventory(order, session)
         const remaining = Math.max(0, Number(order.totalPrice) - Number(order.refundedAmount || 0))
         if (remaining > 0) {
+          if (order.marketCode === 'NG' && !await require('../services/paystack').verifyRefund(order, providerReference, Math.round(remaining * 100))) {
+            throw Object.assign(new Error('A matching processed Paystack refund is required.'), { statusCode: 409 })
+          }
           recordConfirmedRefund(order, {
             amount: remaining, providerReference,
             reason: note || order.cancellationReason, recordedBy: req.user._id
@@ -606,6 +609,9 @@ router.put('/orders/:id/dispute', protect, admin, async (req, res) => {
     const order = await Order.findById(req.params.id).populate('buyer', 'name email')
     if (!order || !order.dispute?.openedAt) return res.status(404).json({ message: 'Dispute not found' })
     if (refundAmount > 0) {
+      if (order.marketCode === 'NG' && !await require('../services/paystack').verifyRefund(order, providerReference, Math.round(refundAmount * 100))) {
+        return res.status(409).json({ message: 'A matching processed Paystack refund is required.' })
+      }
       recordConfirmedRefund(order, {
         amount: refundAmount, providerReference,
         reason: resolution, recordedBy: req.user._id
@@ -745,6 +751,7 @@ router.put('/promotions/:id/creative-review', protect, admin, async (req, res) =
       return res.status(409).json({ message: 'This creative is missing the seller safety declaration and cannot be approved.' })
     }
 
+    promotion.$where = { status: 'pending_review' }
     promotion.creativeReviewStatus = decision
     promotion.creativeReviewNote = note
     if (decision === 'approved') {

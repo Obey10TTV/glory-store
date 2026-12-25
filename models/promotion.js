@@ -5,7 +5,7 @@ const promotionSchema = new mongoose.Schema({
   listing: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true, index: true },
   marketCode: {
     type: String,
-    enum: ['GB', 'US', 'CA'],
+    enum: ['GB', 'US', 'CA', 'NG'],
     default: 'GB',
     required: true,
     index: true
@@ -62,7 +62,7 @@ const promotionSchema = new mongoose.Schema({
   },
   paymentProvider: {
     type: String,
-    enum: ['stripe'],
+    enum: ['stripe', 'paystack'],
     default: 'stripe'
   },
   paymentReference: { type: String, trim: true, default: '', select: false },

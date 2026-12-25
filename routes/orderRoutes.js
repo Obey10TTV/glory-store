@@ -33,6 +33,7 @@ const orderForUser = (order, req) => {
   const buyerId = value.buyer?._id || value.buyer
   const isBuyer = buyerId?.toString() === user._id.toString()
 
+  delete value.paystackSubaccount
   delete value.paymentSourceId
   delete value.transferGroup
 
@@ -60,7 +61,13 @@ const orderForUser = (order, req) => {
   }
 
   if (!hasAdminAccess(req)) {
-    value.supportNotes = (value.supportNotes || []).filter(note => note.visibility !== 'admin')
+    value.supportNotes = (value.supportNotes || []).filter(note => note.visibility !== 'admin' && (note.authorRole === 'admin' || note.authorRole === (isBuyer ? 'buyer' : 'seller')))
+    if (!isBuyer) {
+      delete value.buyer
+      delete value.dispute
+      delete value.paymentResult
+      delete value.paymentReference
+    }
   }
   return value
 }
@@ -72,11 +79,19 @@ const handleError = (res, error) => {
 }
 
 const requireDirectCheckout = (req, res, next) => {
-  if (!getMarketplaceConfig().directCheckoutEnabled) {
+  if (req.body.paymentMethod === 'Paystack' || req.body.marketCode === 'NG') {
+    return res.status(400).json({ message: 'Use Nigerian checkout for Paystack orders.' })
+  }
+  const marketCode = req.body.marketCode || 'GB'
+  if (!['GB', 'US', 'CA'].includes(marketCode) || !getMarketplaceConfig(marketCode).directCheckoutEnabled) {
     return res.status(410).json({
       message: 'Online payments are currently unavailable on Glory.'
     })
   }
+  if (req.body.shippingAddress?.country !== getMarketplaceConfig(marketCode).marketName || (req.body.paymentMethod && req.body.paymentMethod !== 'Stripe')) {
+    return res.status(400).json({ message: 'Use card checkout and a delivery address in the selected country.' })
+  }
+  req.checkoutMarket = marketCode
   next()
 }
 
@@ -85,7 +100,7 @@ router.post('/checkout-options', protect, requireDirectCheckout, paymentLimiter,
     const country = String(req.body?.shippingAddress?.country || 'United Kingdom')
       .trim()
       .slice(0, 80)
-    const quote = await getCheckoutQuote(req.body?.orderItems, country)
+    const quote = await getCheckoutQuote(req.body?.orderItems, country, req.checkoutMarket)
     res.json(quote)
   } catch (error) {
     handleError(res, error)
@@ -100,20 +115,26 @@ router.post('/', protect, requireDirectCheckout, validateOrder, handleValidation
   }
 
   const existing = await Order.findOne({ buyer: req.user._id, idempotencyKey })
-  if (existing) return res.json(orderForUser(existing, req))
+  if (existing) {
+    if (existing.marketCode !== req.checkoutMarket) return res.status(409).json({ message: 'Start a new checkout for this country.' })
+    return res.json(orderForUser(existing, req))
+  }
 
   const session = await mongoose.startSession()
   let createdOrder
   try {
     await session.withTransaction(async () => {
-      const verifiedItems = await reserveOrderItems(req.body.orderItems, session)
+      const verifiedItems = await reserveOrderItems(req.body.orderItems, session, false, req.checkoutMarket)
+      if (verifiedItems.some(item => String(item.seller) === String(req.user._id))) throw Object.assign(new Error('You cannot buy your own listings.'), { statusCode: 409 })
       const totals = calculateTotals(verifiedItems, req.body.shippingAddress.country)
       const methodCode = await assertOrderPaymentAllowed(
         verifiedItems,
         req.body.paymentMethod,
-        session
+        session,
+        req.checkoutMarket
       )
-      const marketplace = getMarketplaceConfig()
+      const marketplace = getMarketplaceConfig(req.checkoutMarket)
+      if (req.body.totalPrice !== totals.totalPrice) throw Object.assign(new Error('The order total changed. Review the updated price before paying.'), { statusCode: 409 })
       const sellerAllocations = calculateSellerAllocations(
         verifiedItems,
         totals.shippingPrice,
@@ -127,6 +148,7 @@ router.post('/', protect, requireDirectCheckout, validateOrder, handleValidation
         shippingAddress: req.body.shippingAddress,
         paymentMethod: req.body.paymentMethod,
         ...totals,
+        marketCode: marketplace.marketCode,
         currency: marketplace.currency,
         itemsPricePence: toPence(totals.itemsPrice),
         shippingPricePence: toPence(totals.shippingPrice),
@@ -171,7 +193,7 @@ router.get('/seller', protect, async (req, res) => {
     if (!req.user.isSeller && !hasAdminAccess(req)) {
       return res.status(403).json({ message: 'Not authorized as seller' })
     }
-    const query = hasAdminAccess(req) ? {} : { 'orderItems.seller': req.user._id }
+    const query = hasAdminAccess(req) ? {} : { 'orderItems.seller': req.user._id, $or: [{ marketCode: { $ne: 'NG' } }, { isPaid: true }] }
     const orders = await Order.find(query)
       .populate('buyer', 'name email')
       .sort({ createdAt: -1 })
@@ -209,6 +231,9 @@ router.put('/:id/fulfillment', protect, async (req, res) => {
       return res.status(403).json({ message: 'Not authorized to update this item' })
     }
 
+    if (['Stripe', 'Paystack'].includes(order.paymentMethod) && (status !== 'Shipped' || item.fulfillmentStatus !== 'Processing' || order.refundStatus !== 'None')) {
+      return res.status(409).json({ message: 'Only dispatch an eligible order once. Buyers confirm delivery.' })
+    }
     item.fulfillmentStatus = status
     if (status === 'Shipped') {
       item.trackingNumber = String(trackingNumber).trim()
@@ -223,6 +248,21 @@ router.put('/:id/fulfillment', protect, async (req, res) => {
   } catch (error) {
     handleError(res, error)
   }
+})
+
+router.put('/:id/received', protect, async (req, res) => {
+  if (!mongoose.isObjectIdOrHexString(req.params.id)) return res.status(400).json({ message: 'Invalid order.' })
+  const order = await Order.findOne({ _id: req.params.id, buyer: req.user._id, paymentMethod: { $in: ['Stripe', 'Paystack'] }, isPaid: true, status: 'Shipped', refundStatus: 'None' })
+  if (!order || order.orderItems.some(item => item.fulfillmentStatus !== 'Shipped')) {
+    return res.status(409).json({ message: 'This order is not ready for delivery confirmation.' })
+  }
+  for (const item of order.orderItems) {
+    item.fulfillmentStatus = 'Delivered'
+    item.deliveredAt = new Date()
+  }
+  aggregateOrderStatus(order)
+  await order.save()
+  res.json(orderForUser(order, req))
 })
 
 router.put('/:id/cancel', protect, async (req, res) => {
@@ -335,7 +375,7 @@ router.get('/:id', protect, async (req, res) => {
   try {
     const order = await Order.findById(req.params.id).populate('buyer', 'name email')
     if (!order) return res.status(404).json({ message: 'Order not found' })
-    if (!canViewOrder(order, req)) {
+    if (!canViewOrder(order, req) || (order.marketCode === 'NG' && !order.isPaid && !hasAdminAccess(req) && String(order.buyer._id) !== String(req.user._id))) {
       return res.status(403).json({ message: 'Not authorized to view this order' })
     }
     res.json(orderForUser(order, req))

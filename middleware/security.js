@@ -534,7 +534,7 @@ const validateProduct = [
     .withMessage('Choose at least one supported seller payment method'),
   body('acceptedPaymentMethods.*')
     .optional()
-    .isIn(['card', 'bank_transfer', 'ussd', 'crypto', 'cash_on_delivery'])
+    .isIn(['card', 'bank_transfer', 'ussd', 'cash_on_delivery'])
     .withMessage('Unsupported seller payment method'),
   body('listingEvidence')
     .isObject()
@@ -636,7 +636,7 @@ const validatePromotionCheckout = [
     .withMessage('Choose a valid promotion plan'),
   body('marketCode')
     .optional()
-    .isIn(['GB', 'US', 'CA'])
+    .isIn(['GB', 'US', 'CA', 'NG'])
     .withMessage('Choose an available Glory market'),
   body('creativeHeadline')
     .optional({ checkFalsy: true })
@@ -716,7 +716,7 @@ const validateOrder = [
     })
     .withMessage('Please provide a valid phone number'),
   body('paymentMethod')
-    .isIn(['Stripe', 'PayOnDelivery'])
+    .isIn(['Stripe', 'PayOnDelivery', 'Paystack'])
     .withMessage('Invalid payment method'),
 ]
 
@@ -804,7 +804,7 @@ const validateSellerProfile = [
     .withMessage('Choose at least one supported payment method'),
   body('acceptedPaymentMethods.*')
     .optional()
-    .isIn(['card', 'bank_transfer', 'ussd', 'crypto', 'cash_on_delivery'])
+    .isIn(['card', 'bank_transfer', 'ussd', 'cash_on_delivery'])
     .withMessage('Unsupported payment method'),
   body('marketCode')
     .optional()

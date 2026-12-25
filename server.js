@@ -14,6 +14,7 @@ const userRoutes = require('./routes/userRoutes')
 const productRoutes = require('./routes/productRoutes')
 const orderRoutes = require('./routes/orderRoutes')
 const stripeRoutes = require('./routes/stripeRoutes')
+const nigeriaCommerce = require('./routes/nigeriaCommerceRoutes')
 const reviewRoutes = require('./routes/reviewRoutes')
 const uploadRoutes = require('./routes/uploadRoutes')
 const adminRoutes = require('./routes/adminRoutes')
@@ -128,6 +129,7 @@ app.use(cors(corsOptions))
 app.use(requireTrustedBrowserOrigin)
 
 // Stripe also verifies signatures against the exact request bytes.
+app.post('/api/paystack/webhook', express.raw({ type: 'application/json', limit: '128kb' }), nigeriaCommerce.webhook)
 app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), stripeRoutes.handleWebhook)
 
 // 6. Body parser
@@ -221,7 +223,8 @@ app.use('/api/users/2fa', otpAccountLimiter)
 app.use('/api/users', userRoutes)
 app.use('/api/products', productRoutes)
 app.use('/api/orders', orderRoutes)
-app.use('/api/stripe', paymentLimiter, stripeRoutes)
+app.use('/api/paystack', paymentLimiter, nigeriaCommerce.router)
+app.use('/api/stripe', paymentLimiter, stripeRoutes
 app.use('/api/reviews', reviewRoutes)
 app.use('/api/upload', uploadLimiter, uploadRoutes)
 app.use('/api/admin/verification', verificationAdminRoutes)

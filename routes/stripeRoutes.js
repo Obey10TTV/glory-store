@@ -62,13 +62,6 @@ const canAccessOrder = (order, req) => {
   return hasAdminAccess(req) || buyerId?.toString() === user._id.toString()
 }
 
-const directCheckoutUnavailable = (res) => {
-  if (getMarketplaceConfig().directCheckoutEnabled) return false
-  res.status(410).json({
-    message: 'Online payments are currently unavailable on Glory.'
-  })
-  return true
-}
 
 const publicSellerPlan = (plan) => ({
   code: plan.code,
@@ -334,8 +327,11 @@ const applyVerifiedOrderSession = async (session) => {
   if (!order) throw Object.assign(new Error('Order not found'), { statusCode: 404 })
 
   const expectedAmount = Number(order.totalPricePence || Math.round(Number(order.totalPrice) * 100))
-  if (session.currency !== 'gbp' || Number(session.amount_total) !== expectedAmount) {
+  if (order.paymentMethod !== 'Stripe' || order.marketCode === 'NG' || session.currency !== order.currency.toLowerCase() || Number(session.amount_total) !== expectedAmount) {
     throw Object.assign(new Error('Payment currency or amount does not match the order total'), { statusCode: 400 })
+  }
+  if (!order.stockReserved || order.status === 'Cancelled' || String(order.buyer?._id || order.buyer) !== session.metadata.userId) {
+    throw Object.assign(new Error('Payment requires reconciliation before fulfilment.'), { statusCode: 409 })
   }
   if (order.paymentReference && order.paymentReference !== session.id) {
     throw Object.assign(new Error('Payment reference does not match this order'), { statusCode: 409 })
@@ -779,7 +775,7 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
   try {
     const marketCode = normalizeMarketCode(req.user.sellerProfile?.marketCode, 'GB')
     const marketplace = getMarketplaceConfig(marketCode)
-    if (!stripe || !marketplace.promotionBillingEnabled) {
+    if (marketCode === 'NG' || !stripe || !marketplace.promotionBillingEnabled) {
       return res.status(503).json({ message: 'Advertising checkout is currently unavailable.' })
     }
     if (req.body.termsVersion !== marketplace.promotionTermsVersion) {
@@ -978,13 +974,12 @@ router.get('/seller/promotions/homepage/verify/:sessionId', protect, seller, asy
 
 router.post('/connect/onboard', protect, async (req, res) => {
   try {
-    if (directCheckoutUnavailable(res)) return
     if (!stripe) return res.status(503).json({ message: 'Seller payouts are not configured yet' })
 
-    const user = await User.findById(req.user._id)
+    const user = await User.findById(req.user._id).select('+sellerProfile.stripeAccountId')
     if (!user?.isSeller) return res.status(403).json({ message: 'Not authorized as seller' })
     const marketplace = getMarketplaceConfig(user.sellerProfile.marketCode)
-    if (!marketplace.directCheckoutEnabled) return res.status(409).json({ message: 'Seller payouts are unavailable in this marketplace.' })
+    if (marketplace.billingProvider !== 'stripe' || !marketplace.directCheckoutEnabled) return res.status(409).json({ message: 'Seller payouts are unavailable in this marketplace.' })
     if (user.isEmailVerified === false || !user.twoFactor?.enabled) {
       return res.status(403).json({ message: 'Verify your email and enable two-factor authentication first' })
     }
@@ -1001,7 +996,7 @@ router.post('/connect/onboard', protect, async (req, res) => {
     if (!user.sellerProfile.stripeAccountId) {
       const account = await stripe.accounts.create({
         type: 'express',
-        country: 'GB',
+        country: marketplace.marketCode,
         email: user.sellerProfile.businessEmail || user.email,
         capabilities: {
           card_payments: { requested: true },
@@ -1033,7 +1028,6 @@ router.post('/connect/onboard', protect, async (req, res) => {
 
 router.post('/initialize', protect, async (req, res) => {
   try {
-    if (directCheckoutUnavailable(res)) return
     if (!stripe) {
       return res.status(503).json({ message: 'UK card payments are not configured yet' })
     }
@@ -1043,10 +1037,19 @@ router.post('/initialize', protect, async (req, res) => {
     if (!canAccessOrder(order, req)) {
       return res.status(403).json({ message: 'Not authorized to pay this order' })
     }
+    const marketplace = getMarketplaceConfig(order.marketCode)
+    if (marketplace.billingProvider !== 'stripe' || !marketplace.directCheckoutEnabled || marketplace.currency !== order.currency || String(order.buyer) !== String(req.user._id)) {
+      return res.status(409).json({ message: 'This order cannot be paid in this marketplace.' })
+    }
     if (order.paymentMethod !== 'Stripe') {
       return res.status(409).json({ message: 'This order was not created for Stripe payment' })
     }
     if (order.isPaid) return res.status(409).json({ message: 'This order is already paid' })
+    if (order.paymentReference) {
+      const existing = await stripe.checkout.sessions.retrieve(order.paymentReference)
+      if (existing.status !== 'open' || !existing.url) return res.status(409).json({ message: 'Check My Orders before paying again.' })
+      return res.json({ url: existing.url, sessionId: existing.id })
+    }
     if (!order.stockReserved || (order.reservationExpiresAt && order.reservationExpiresAt < new Date())) {
       return res.status(409).json({ message: 'This checkout reservation expired. Return to your bag and try again.' })
     }
@@ -1055,10 +1058,11 @@ router.post('/initialize', protect, async (req, res) => {
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
       customer_email: req.user.email,
+      payment_method_types: ['card'],
       billing_address_collection: 'required',
       line_items: [{
         price_data: {
-          currency: 'gbp',
+          currency: order.currency.toLowerCase(),
           unit_amount: Math.round(Number(order.totalPrice) * 100),
           product_data: {
             name: `Glory order ${order._id.toString().slice(-8).toUpperCase()}`,
@@ -1081,7 +1085,7 @@ router.post('/initialize', protect, async (req, res) => {
       success_url: `${getClientOrigin()}/payment/verify?provider=stripe&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${getClientOrigin()}/checkout`,
       expires_at: Math.floor(Date.now() / 1000) + (30 * 60)
-    })
+    }, { idempotencyKey: 'glory-order-' + order._id })
 
     order.paymentReference = session.id
     await order.save()
@@ -1095,7 +1099,6 @@ router.post('/initialize', protect, async (req, res) => {
 
 router.get('/verify/:sessionId', protect, async (req, res) => {
   try {
-    if (directCheckoutUnavailable(res)) return
     if (!stripe) {
       return res.status(503).json({ message: 'UK card payments are not configured yet' })
     }
@@ -1140,16 +1143,16 @@ const handleWebhook = async (req, res) => {
         await applySellerActivationSession(session)
       } else if (session.metadata?.purpose === 'homepage_promotion') {
         await applyHomepagePromotionSession(session)
-      } else if (getMarketplaceConfig().directCheckoutEnabled) {
+      } else if (session.metadata?.orderId) {
         await applyVerifiedOrderSession(session)
       }
     }
     if (event.type === 'account.updated') {
       const account = event.data.object
       const user = account.metadata?.userId
-        ? await User.findById(account.metadata.userId)
-        : await User.findOne({ 'sellerProfile.stripeAccountId': account.id })
-      if (user) await updateConnectedAccountStatus(user, account)
+        ? await User.findById(account.metadata.userId).select('+sellerProfile.stripeAccountId')
+        : await User.findOne({ 'sellerProfile.stripeAccountId': account.id }).select('+sellerProfile.stripeAccountId')
+      if (user && user.sellerProfile?.stripeAccountId === account.id) await updateConnectedAccountStatus(user, account)
     }
     if ([
       'identity.verification_session.processing',

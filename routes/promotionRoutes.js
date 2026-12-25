@@ -203,6 +203,7 @@ router.get('/mine', protect, seller, async (req, res) => {
   try {
     await runPromotionMaintenance()
     const promotions = await Promotion.find({ seller: req.user._id })
+      .select('+paymentReference')
       .populate('listing', 'name image brand category approvalStatus')
       .sort({ createdAt: -1 })
       .limit(50)
@@ -212,6 +213,7 @@ router.get('/mine', protect, seller, async (req, res) => {
         : (['failed', 'cancelled'].includes(promotion.status) ? promotion.failureReason : '')
       return {
         ...promotion.toJSON(),
+        ...(promotion.marketCode === 'NG' && promotion.status === 'pending_payment' && { checkoutReference: promotion.paymentReference }),
         sellerFeedback: sellerFeedback || ''
       }
     })
@@ -271,6 +273,7 @@ const submitCreativeDraft = async (req, res) => {
       _id: req.body.listingId,
       seller: req.user._id,
       marketCode,
+      ...nigeriaCatalogueFilter(marketCode),
       approvalStatus: 'approved',
       category: { $in: BEAUTY_CATEGORIES },
       planVisibilityStatus: { $ne: 'paused' },

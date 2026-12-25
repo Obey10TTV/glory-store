@@ -90,7 +90,7 @@ const calculateSellerAllocations = (
 
 const getSellerPaymentMap = async (sellerIds, session) => {
   const query = User.find({ _id: { $in: sellerIds } })
-    .select('_id isAdmin sellerProfile.acceptedPaymentMethods sellerProfile.activationStatus sellerProfile.payoutStatus')
+    .select('_id isAdmin sellerProfile.acceptedPaymentMethods sellerProfile.activationStatus sellerProfile.payoutStatus sellerProfile.marketCode sellerProfile.verificationStatus +sellerProfile.stripeAccountId')
   if (session) query.session(session)
   const sellers = await query.lean()
   return new Map(sellers.map(seller => [
@@ -99,10 +99,10 @@ const getSellerPaymentMap = async (sellerIds, session) => {
   ]))
 }
 
-const getCompatiblePaymentMethods = async (items, session) => {
+const getCompatiblePaymentMethods = async (items, session, marketCode) => {
   const sellerIds = [...new Set(items.map(item => String(item.seller?._id || item.seller)))]
   const sellerPaymentMap = await getSellerPaymentMap(sellerIds, session)
-  const config = getMarketplaceConfig()
+  const config = getMarketplaceConfig(marketCode)
   const enabledMethods = new Set(
     config.paymentMethods.filter(method => method.enabled).map(method => method.code)
   )
@@ -122,7 +122,8 @@ const getCompatiblePaymentMethods = async (items, session) => {
     const activationReady = seller.isAdmin
       || !config.sellerActivationRequired
       || ['paid', 'waived'].includes(seller.activationStatus)
-    const payoutReady = seller.isAdmin || seller.payoutStatus === 'active'
+    const payoutReady = seller.marketCode === config.marketCode && seller.verificationStatus === 'verified'
+      && Boolean(seller.stripeAccountId) && seller.payoutStatus === 'active'
     const acceptedMethods = activationReady && payoutReady ? requestedMethods : []
 
     compatible = compatible === null
@@ -145,9 +146,9 @@ const getCompatiblePaymentMethods = async (items, session) => {
   }
 }
 
-const assertOrderPaymentAllowed = async (items, paymentMethod, session) => {
+const assertOrderPaymentAllowed = async (items, paymentMethod, session, marketCode) => {
   const methodCode = orderValueToMethodCode(paymentMethod)
-  const compatibility = await getCompatiblePaymentMethods(items, session)
+  const compatibility = await getCompatiblePaymentMethods(items, session, marketCode)
   if (!methodCode || !compatibility.compatibleMethods.includes(methodCode)) {
     throw Object.assign(
       new Error('The selected payment method is not available for every item in this basket'),
@@ -157,7 +158,7 @@ const assertOrderPaymentAllowed = async (items, paymentMethod, session) => {
   return methodCode
 }
 
-const previewOrderItems = async (requestedItems) => {
+const previewOrderItems = async (requestedItems, nigeria = false, marketCode = 'GB') => {
   if (!Array.isArray(requestedItems) || requestedItems.length < 1 || requestedItems.length > 100) {
     throw Object.assign(new Error('Order must contain between 1 and 100 items'), { statusCode: 400 })
   }
@@ -171,7 +172,7 @@ const previewOrderItems = async (requestedItems) => {
 
     const product = await Product.findOne({
       _id: requested.product,
-      marketCode: { $ne: 'NG' },
+      ...(nigeria ? { marketCode: 'NG', currency: 'NGN', catalogueReferenceId: null, planVisibilityStatus: { $ne: 'paused' } } : { marketCode, currency: getMarketplaceConfig(marketCode).currency, catalogueReferenceId: null, planVisibilityStatus: { $ne: 'paused' } }),
       approvalStatus: 'approved'
     }).lean()
     if (!product || !product.seller) {
@@ -202,14 +203,15 @@ const previewOrderItems = async (requestedItems) => {
   return items
 }
 
-const getCheckoutQuote = async (requestedItems, country = 'United Kingdom') => {
-  const items = await previewOrderItems(requestedItems)
+const getCheckoutQuote = async (requestedItems, country = 'United Kingdom', marketCode = 'GB') => {
+  const items = await previewOrderItems(requestedItems, false, marketCode)
   const totals = calculateTotals(items, country)
-  const compatibility = await getCompatiblePaymentMethods(items)
-  const config = getMarketplaceConfig()
+  const compatibility = await getCompatiblePaymentMethods(items, undefined, marketCode)
+  const config = getMarketplaceConfig(marketCode)
 
   return {
     currency: config.currency,
+    marketCode: config.marketCode,
     ...totals,
     itemsPricePence: toPence(totals.itemsPrice),
     shippingPricePence: toPence(totals.shippingPrice),
@@ -220,7 +222,7 @@ const getCheckoutQuote = async (requestedItems, country = 'United Kingdom') => {
   }
 }
 
-const reserveOrderItems = async (requestedItems, session) => {
+const reserveOrderItems = async (requestedItems, session, nigeria = false, marketCode = 'GB') => {
   const verifiedItems = []
 
   for (const requested of requestedItems) {
@@ -231,7 +233,7 @@ const reserveOrderItems = async (requestedItems, session) => {
 
     const product = await Product.findOne({
       _id: requested.product,
-      marketCode: { $ne: 'NG' },
+      ...(nigeria ? { marketCode: 'NG', currency: 'NGN', catalogueReferenceId: null, planVisibilityStatus: { $ne: 'paused' } } : { marketCode, currency: getMarketplaceConfig(marketCode).currency, catalogueReferenceId: null, planVisibilityStatus: { $ne: 'paused' } }),
       approvalStatus: 'approved'
     }).session(session)
 
@@ -354,6 +356,7 @@ module.exports = {
   calculateSellerAllocations,
   getCompatiblePaymentMethods,
   assertOrderPaymentAllowed,
+  previewOrderItems,
   getCheckoutQuote,
   reserveOrderItems,
   releaseOrderInventory,

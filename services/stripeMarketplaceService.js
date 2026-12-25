@@ -7,7 +7,7 @@ const updateConnectedAccountStatus = async (user, account) => {
   profile.stripeDetailsSubmitted = Boolean(account.details_submitted)
   profile.stripeChargesEnabled = Boolean(account.charges_enabled)
   profile.stripePayoutsEnabled = Boolean(account.payouts_enabled)
-  profile.payoutStatus = account.charges_enabled && account.payouts_enabled
+  profile.payoutStatus = account.country === profile.marketCode && account.charges_enabled && account.payouts_enabled
     ? 'active'
     : account.details_submitted ? 'restricted' : 'pending'
   profile.payoutStatusUpdatedAt = new Date()
@@ -76,9 +76,9 @@ const transferOrderAllocations = async ({ stripe, order, paymentIntentId, logger
     if (allocation.transferId || allocation.payoutStatus === 'paid') continue
 
     const sellerId = String(allocation.seller?._id || allocation.seller)
-    const seller = await User.findById(sellerId)
+    const seller = await User.findById(sellerId).select('+sellerProfile.stripeAccountId')
     const connectedAccountId = seller?.sellerProfile?.stripeAccountId
-    const payoutReady = seller?.sellerProfile?.payoutStatus === 'active'
+    const payoutReady = seller?.sellerProfile?.payoutStatus === 'active' && seller.sellerProfile.marketCode === order.marketCode
 
     if (!seller || !connectedAccountId || !payoutReady) {
       allocation.payoutStatus = 'blocked'
@@ -96,7 +96,7 @@ const transferOrderAllocations = async ({ stripe, order, paymentIntentId, logger
       allocation.payoutStatus = 'processing'
       const transfer = await stripe.transfers.create({
         amount: allocation.sellerNetPence,
-        currency: 'gbp',
+        currency: order.currency.toLowerCase(),
         destination: connectedAccountId,
         source_transaction: sourceTransaction,
         transfer_group: order.transferGroup,
