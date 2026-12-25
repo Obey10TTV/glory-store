@@ -224,7 +224,7 @@ app.use('/api/users', userRoutes)
 app.use('/api/products', productRoutes)
 app.use('/api/orders', orderRoutes)
 app.use('/api/paystack', paymentLimiter, nigeriaCommerce.router)
-app.use('/api/stripe', paymentLimiter, stripeRoutes
+app.use('/api/stripe', paymentLimiter, stripeRoutes)
 app.use('/api/reviews', reviewRoutes)
 app.use('/api/upload', uploadLimiter, uploadRoutes)
 app.use('/api/admin/verification', verificationAdminRoutes)
