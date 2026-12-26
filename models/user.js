@@ -201,6 +201,7 @@ const userSchema = new mongoose.Schema({
     storefrontMarket: String,
     storefrontPublished: { type: Boolean, default: false },
     storefrontTheme: { type: String, enum: ['rose', 'ivory', 'plum'], default: 'rose' },
+    storefrontStoryImageUrl: { type: String, trim: true, maxlength: 600, default: '' },
     storefrontImageUrl: { type: String, trim: true, maxlength: 600, default: '' },
     ukTaxNumberCiphertext: { type: String, select: false },
     bio: {

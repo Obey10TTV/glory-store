@@ -1016,17 +1016,18 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
         return res.status(400).json({ message: 'Choose only your approved products in this market.' })
       }
     }
-    if (Object.hasOwn(req.body, 'storefrontImage')) {
-      if (req.body.storefrontImage === null) {
-        user.sellerProfile.storefrontImageUrl = ''
+    for (const [field, scope] of [['storefrontImage', 'storefront'], ['storefrontStoryImage', 'storefront_story']]) {
+      if (!Object.hasOwn(req.body, field)) continue
+      if (req.body[field] === null) {
+        user.sellerProfile[field + 'Url'] = ''
       } else {
         if (!hasApprovedSellerProfile(user.sellerProfile) || !user.twoFactor?.enabled || req.authSession?.mfaVerified !== true
           || requestedMarketCode !== currentMarketCode || !await canCustomizeStorefront(user, currentMarketCode)) {
-          return res.status(403).json({ message: 'Sign in with two-factor authentication and use a paid plan or booked ad to change the storefront banner.' })
+          return res.status(403).json({ message: 'Sign in with two-factor authentication and activate storefront image access to save photos.' })
         }
-        const url = verifiedMediaUrl(user._id, 'storefront', { ...req.body.storefrontImage, mediaType: 'image' })
+        const url = verifiedMediaUrl(user._id, scope, { ...req.body[field], mediaType: 'image' })
         if (!url) return res.status(400).json({ message: 'Upload the storefront banner through Glory.' })
-        user.sellerProfile.storefrontImageUrl = url
+        user.sellerProfile[field + 'Url'] = url
       }
     }
     if (requestedMarketCode !== currentMarketCode

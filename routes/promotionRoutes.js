@@ -133,7 +133,7 @@ router.get('/storefront/:sellerId', async (req, res) => {
     const now = new Date()
     const [firstProduct, total, products, campaigns] = await Promise.all([
       Product.findOne(filter).select('brand seller')
-        .populate('seller', 'sellerProfile.storeName sellerProfile.brandName sellerProfile.storefrontTheme sellerProfile.storefrontPublished sellerProfile.storefrontMarket sellerProfile.storefrontExpiresAt sellerProfile.storefrontImageUrl sellerProfile.storefrontStory sellerProfile.storefrontMotion sellerProfile.storefrontLayouts sellerProfile.storefrontCategories sellerProfile.storefrontSections sellerProfile.storefrontPicks').lean(),
+        .populate('seller', 'sellerProfile.storeName sellerProfile.brandName sellerProfile.storefrontTheme sellerProfile.storefrontPublished sellerProfile.storefrontMarket sellerProfile.storefrontExpiresAt sellerProfile.storefrontImageUrl sellerProfile.storefrontStoryImageUrl sellerProfile.storefrontStory sellerProfile.storefrontMotion sellerProfile.storefrontLayouts sellerProfile.storefrontCategories sellerProfile.storefrontSections sellerProfile.storefrontPicks').lean(),
       Product.countDocuments(filter),
       Product.find(filter).select(storefrontProductFields).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit),
       Promotion.find({
@@ -178,6 +178,7 @@ router.get('/storefront/:sellerId', async (req, res) => {
         ...(profile?.storefrontMotion && { motion: profile.storefrontMotion }),
         ...(profile?.storefrontLayouts && { layouts: profile.storefrontLayouts }),
         ...(rows.length && { rows: rows.filter(row => row.items.length) }),
+        ...(profile?.storefrontStoryImageUrl && { storyImageUrl: profile.storefrontStoryImageUrl }),
         ...(profile?.storefrontStory && { story: profile.storefrontStory }),
         ...(profile?.storefrontSections?.length && { sections: profile.storefrontSections }),
         ...(featured.length && { featured: featured.map(withoutStockProductImages) }),

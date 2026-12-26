@@ -395,14 +395,14 @@ router.post('/promotion-hero-media', protect, verifiedSeller, runUpload(heroCrea
 router.post('/seller-banner/:scope', protect, verifiedSeller, runUpload(bannerUpload.single('media'), async (req, res) => {
   try {
     const scope = req.params.scope
-    if (!['storefront', 'homepage_featured'].includes(scope)) return res.sendStatus(404)
-    if (scope === 'storefront' && !await canCustomizeStorefront(req.user, normalizeMarketCode(req.user.sellerProfile.marketCode, 'GB'))) {
-      return res.status(403).json({ message: 'A paid seller plan or a booked ad unlocks storefront banner uploads.' })
+    if (!['storefront', 'storefront_story', 'homepage_featured'].includes(scope)) return res.sendStatus(404)
+    if (scope !== 'homepage_featured' && !await canCustomizeStorefront(req.user, normalizeMarketCode(req.user.sellerProfile.marketCode, 'GB'))) {
+      return res.status(403).json({ message: 'Choose a storefront term to save your images.' })
     }
     if (!req.file) return res.status(400).json({ message: 'Choose an image to upload.' })
 
     const buffer = await normalizeImage(req.file)
-    const frame = scope === 'storefront' ? { width: 1600, height: 1000 } : { width: 1440, height: 810 }
+    const frame = scope === 'storefront_story' ? { width: 1200, height: 900 } : scope === 'storefront' ? { width: 1600, height: 1000 } : { width: 1440, height: 810 }
     const uploaded = await uploadBuffer(buffer, {
       folder: `glory-store/promotions/${scope}/${req.user._id}`,
       resource_type: 'image',
