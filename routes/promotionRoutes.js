@@ -44,7 +44,7 @@ router.get('/plans', (req, res) => {
   res.json({ marketCode, items: getPromotionPlans(marketCode).map(publicPlan) })
 })
 
-const storefrontProductFields = 'name brand price compareAtPrice currency marketCode category image imageProcessing images galleryImageProcessing rating numReviews countInStock variants._id variants.countInStock'
+const storefrontProductFields = 'seller name brand price compareAtPrice currency marketCode category image imageProcessing images galleryImageProcessing rating numReviews countInStock variants._id variants.countInStock'
 
 const visibleListings = {
   approvalStatus: 'approved',
@@ -128,11 +128,11 @@ router.get('/storefront/:sellerId', async (req, res) => {
     const marketCode = normalizeMarketCode(req.query.market, 'GB')
     const page = Math.min(1000, Math.max(1, Number.parseInt(req.query.page, 10) || 1))
     const limit = 24
-    const filter = { ...visibleListings, seller: sellerId, marketCode, ...nigeriaCatalogueFilter(marketCode) }
+    const filter = { ...visibleListings, seller: sellerId, catalogueReferenceId: null, marketCode, ...nigeriaCatalogueFilter(marketCode) }
     const now = new Date()
     const [firstProduct, total, products, campaigns] = await Promise.all([
       Product.findOne(filter).select('brand seller')
-        .populate('seller', 'sellerProfile.storeName sellerProfile.brandName sellerProfile.storefrontTheme sellerProfile.storefrontPublished sellerProfile.storefrontImageUrl').lean(),
+        .populate('seller', 'sellerProfile.storeName sellerProfile.brandName sellerProfile.storefrontTheme sellerProfile.storefrontPublished sellerProfile.storefrontImageUrl sellerProfile.storefrontStory sellerProfile.storefrontSections sellerProfile.storefrontPicks').lean(),
       Product.countDocuments(filter),
       Product.find(filter).select(storefrontProductFields).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit),
       Promotion.find({
@@ -150,11 +150,19 @@ router.get('/storefront/:sellerId', async (req, res) => {
 
     const profile = firstProduct.seller.sellerProfile
     if (!profile?.storefrontPublished && !campaigns.some(item => item.listing)) return res.status(404).json(missing)
+    const picks = profile?.storefrontPicks || []
+    const selected = picks.length ? await Product.find({
+      ...filter, _id: { $in: picks }, countInStock: { $gt: 0 }
+    }).select(storefrontProductFields).limit(4) : []
+    const featured = picks.map(id => selected.find(item => String(item._id) === String(id))).filter(Boolean)
     const campaign = campaigns.find(item => item.listing && item.placement !== 'homepage_featured' && item.creativeMediaUrl)
     return res.json({
       store: {
         name: profile?.storeName || profile?.brandName || firstProduct.brand,
         marketCode,
+        ...(profile?.storefrontStory && { story: profile.storefrontStory }),
+        ...(profile?.storefrontSections?.length && { sections: profile.storefrontSections }),
+        ...(featured.length && { featured: featured.map(withoutStockProductImages) }),
         ...(profile?.storefrontTheme && { theme: profile.storefrontTheme }),
         ...(profile?.storefrontImageUrl && { imageUrl: profile.storefrontImageUrl }),
         ...(campaign && {

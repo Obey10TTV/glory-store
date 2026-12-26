@@ -191,6 +191,9 @@ const userSchema = new mongoose.Schema({
       maxlength: 80,
       default: ''
     },
+    storefrontSections: { type: [String], default: undefined },
+    storefrontPicks: { type: [mongoose.Schema.Types.ObjectId], default: undefined },
+    storefrontStory: { type: String, trim: true, maxlength: 350, default: '' },
     storefrontPublished: { type: Boolean, default: false },
     storefrontTheme: { type: String, enum: ['rose', 'ivory', 'plum'], default: 'rose' },
     storefrontImageUrl: { type: String, trim: true, maxlength: 600, default: '' },

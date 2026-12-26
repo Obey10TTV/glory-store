@@ -975,6 +975,9 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
       'brandName',
       'storeName',
       'storefrontTheme',
+      'storefrontSections',
+      'storefrontPicks',
+      'storefrontStory',
       'storefrontPublished',
       'bio',
       'businessEmail',
@@ -1000,6 +1003,15 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
       : currentMarketCode
     if (requestedMarketCode !== currentMarketCode && user.sellerProfile.verificationStatus === 'verified') {
       return res.status(409).json({ message: 'Your verified store country is fixed. Contact Glory support to request a change.' })
+    }
+    if (req.body.storefrontPicks?.length) {
+      const count = await Product.countDocuments({
+        _id: { $in: req.body.storefrontPicks }, seller: user._id, marketCode: currentMarketCode,
+        approvalStatus: 'approved', planVisibilityStatus: { $ne: 'paused' }, catalogueReferenceId: null
+      })
+      if (count !== req.body.storefrontPicks.length) {
+        return res.status(400).json({ message: 'Choose only your approved products in this market.' })
+      }
     }
     if (Object.hasOwn(req.body, 'storefrontImage')) {
       if (req.body.storefrontImage === null) {

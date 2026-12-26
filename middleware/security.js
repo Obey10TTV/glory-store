@@ -731,6 +731,15 @@ const validateSellerProfile = [
     .trim()
     .isLength({ min: 2, max: 80 })
     .withMessage('Store name must be between 2 and 80 characters'),
+  body('storefrontSections').optional().custom(value => Array.isArray(value)
+    && value.length === 3 && ['story', 'picks', 'products'].every(section => value.includes(section)))
+    .withMessage('Choose each section once.'),
+  body('storefrontPicks').optional().custom(value => Array.isArray(value) && value.length <= 4
+    && new Set(value).size === value.length && value.every(id => typeof id === 'string' && /^[a-f0-9]{24}$/.test(id)))
+    .withMessage('Choose up to four different products.'),
+  body('storefrontStory').optional().isString().bail().trim().isLength({ max: 350 })
+    .custom(value => !/(?:https?:|www\.|@|\b[\w-]+\.[a-z]{2,}\b|\d(?:[\s().+-]*\d){6})/i.test(value))
+    .withMessage('Use up to 350 characters without links or contact details.'),
   body('storefrontPublished')
     .optional()
     .custom(value => typeof value === 'boolean')
