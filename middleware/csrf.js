@@ -12,7 +12,7 @@ const csrfProtection = (req, res, next) => {
   const headerToken = req.get('x-csrf-token')
 
   if (!cookieToken || !headerToken || !safeEqual(cookieToken, headerToken)) {
-    return res.status(403).json({ message: 'Security token is missing or expired. Refresh and try again.' })
+    return res.status(403).json({ code: 'CSRF_EXPIRED', message: 'Security token is missing or expired. Refresh and try again.' })
   }
 
   return next()

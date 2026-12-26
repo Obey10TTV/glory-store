@@ -241,8 +241,8 @@ const validateRegister = [
     .trim()
     .isLength({ min: 2, max: 50 })
     .withMessage('Name must be between 2 and 50 characters')
-    .matches(/^[a-zA-Z\s]+$/)
-    .withMessage('Name can only contain letters and spaces'),
+    .matches(/^[\p{L}\p{M} .’'-]+$/u)
+    .withMessage('Use letters, spaces, apostrophes, hyphens or full stops in your name'),
   body('email')
     .isEmail()
     .normalizeEmail()
@@ -284,8 +284,8 @@ const validateUpdateProfile = [
     .trim()
     .isLength({ min: 2, max: 50 })
     .withMessage('Name must be between 2 and 50 characters')
-    .matches(/^[a-zA-Z\s]+$/)
-    .withMessage('Name can only contain letters and spaces'),
+    .matches(/^[\p{L}\p{M} .’'-]+$/u)
+    .withMessage('Use letters, spaces, apostrophes, hyphens or full stops in your name'),
   strongPassword().optional({ checkFalsy: true }),
 ]
 

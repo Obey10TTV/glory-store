@@ -135,6 +135,7 @@ const sendEmailVerificationSafely = async (user) => {
     await sendEmailVerification(user)
     return true
   } catch (error) {
+    if (error.statusCode === 429) throw error
     logger.error({
       type: 'VERIFICATION_EMAIL_FAILED',
       userId: user._id,
