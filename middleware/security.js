@@ -756,7 +756,7 @@ const validateSellerProfile = [
     .withMessage('Choose whether to publish the storefront'),
   body('storefrontTheme')
     .optional()
-    .isIn(['rose', 'ivory', 'plum'])
+    .isIn(['rose', 'ivory', 'plum', 'gold', 'black', 'white', 'cream', 'sage'])
     .withMessage('Choose an available storefront theme'),
   body('bio')
     .optional({ checkFalsy: true })
