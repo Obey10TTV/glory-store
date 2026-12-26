@@ -1,5 +1,6 @@
 const express = require('express')
 const { isValidObjectId } = require('mongoose')
+const { active } = require('../services/storefrontBilling')
 const { BEAUTY_CATEGORIES } = require('../utils/catalogTaxonomy')
 const { withoutStockProductImages } = require('../utils/productImageProcessing')
 const Promotion = require('../models/promotion')
@@ -82,7 +83,7 @@ router.get('/homepage', async (req, res) => {
         select: storefrontProductFields + ' seller approvalStatus',
         populate: {
           path: 'seller',
-          select: 'name sellerProfile.storeName sellerProfile.verificationStatus'
+          select: 'name sellerProfile.storeName sellerProfile.verificationStatus sellerProfile.storefrontMarket sellerProfile.storefrontExpiresAt sellerProfile.storefrontPublished'
         }
       })
       .lean()
@@ -132,7 +133,7 @@ router.get('/storefront/:sellerId', async (req, res) => {
     const now = new Date()
     const [firstProduct, total, products, campaigns] = await Promise.all([
       Product.findOne(filter).select('brand seller')
-        .populate('seller', 'sellerProfile.storeName sellerProfile.brandName sellerProfile.storefrontTheme sellerProfile.storefrontPublished sellerProfile.storefrontImageUrl sellerProfile.storefrontStory sellerProfile.storefrontMotion sellerProfile.storefrontLayouts sellerProfile.storefrontCategories sellerProfile.storefrontSections sellerProfile.storefrontPicks').lean(),
+        .populate('seller', 'sellerProfile.storeName sellerProfile.brandName sellerProfile.storefrontTheme sellerProfile.storefrontPublished sellerProfile.storefrontMarket sellerProfile.storefrontExpiresAt sellerProfile.storefrontImageUrl sellerProfile.storefrontStory sellerProfile.storefrontMotion sellerProfile.storefrontLayouts sellerProfile.storefrontCategories sellerProfile.storefrontSections sellerProfile.storefrontPicks').lean(),
       Product.countDocuments(filter),
       Product.find(filter).select(storefrontProductFields).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit),
       Promotion.find({
@@ -149,7 +150,7 @@ router.get('/storefront/:sellerId', async (req, res) => {
     if (!firstProduct?.seller) return res.status(404).json(missing)
 
     const profile = firstProduct.seller.sellerProfile
-    if (!profile?.storefrontPublished && !campaigns.some(item => item.listing)) return res.status(404).json(missing)
+    if (!active(profile, marketCode) || (!profile.storefrontPublished && !campaigns.some(item => item.listing))) return res.status(404).json(missing)
     const categories = (profile?.storefrontCategories || []).filter(category => BEAUTY_CATEGORIES.includes(category))
     const category = req.query.category
     if (category !== undefined) {
@@ -173,6 +174,7 @@ router.get('/storefront/:sellerId', async (req, res) => {
       store: {
         name: profile?.storeName || profile?.brandName || firstProduct.brand,
         marketCode,
+        expiresAt: profile.storefrontExpiresAt,
         ...(profile?.storefrontMotion && { motion: profile.storefrontMotion }),
         ...(profile?.storefrontLayouts && { layouts: profile.storefrontLayouts }),
         ...(rows.length && { rows: rows.filter(row => row.items.length) }),

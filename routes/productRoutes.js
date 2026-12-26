@@ -31,6 +31,8 @@ const publicSellerFields = [
   'name',
   'sellerProfile.storeName',
   'sellerProfile.storefrontPublished',
+  'sellerProfile.storefrontMarket',
+  'sellerProfile.storefrontExpiresAt',
   'sellerProfile.brandName',
   'sellerProfile.marketCode',
   'sellerProfile.verificationStatus',

@@ -20,7 +20,7 @@ const request = async (path, payload) => {
 }
 
 const reference = kind => 'glory-ng-' + kind + '-' + randomUUID()
-const validReference = value => /^glory-ng-(ad|order)-[0-9a-f-]{36}$/.test(value)
+const validReference = value => /^glory-ng-(ad|order|storefront)-[0-9a-f-]{36}$/.test(value)
 const verify = ref => request('transaction/verify/' + encodeURIComponent(ref))
 
 const initialize = async ({ ref, amount, email, split }) => {
@@ -28,7 +28,7 @@ const initialize = async ({ ref, amount, email, split }) => {
   if (origin.protocol !== 'https:' && !(process.env.PAYSTACK_MODE === 'test' && origin.hostname === 'localhost')) {
     throw new Error('Invalid return URL')
   }
-  const route = split ? '/account?paystackOrder=' : '/seller?promotion=success&session_id='
+  const route = ref.startsWith('glory-ng-storefront-') ? '/seller/storefront-builder?storefrontPayment=' : split ? '/account?paystackOrder=' : '/seller?promotion=success&session_id='
   const data = await request('transaction/initialize', {
     reference: ref, amount, email, currency: 'NGN', channels: ['card'],
     callback_url: origin.origin + route + ref,

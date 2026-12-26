@@ -9,7 +9,8 @@ const paidCampaignWindow = (now = new Date()) => ({
 })
 
 const canCustomizeStorefront = async (seller, marketCode) => (
-  getEffectiveSellerPlan(seller.sellerProfile).code !== 'starter'
+  require('../services/storefrontBilling').active(seller.sellerProfile, marketCode)
+  || getEffectiveSellerPlan(seller.sellerProfile).code !== 'starter'
   || Boolean(await Promotion.exists({ seller: seller._id, marketCode, ...paidCampaignWindow() }))
 )
 

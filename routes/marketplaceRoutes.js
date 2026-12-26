@@ -1,4 +1,5 @@
 const express = require('express')
+const { plans, active } = require('../services/storefrontBilling')
 const { canCustomizeStorefront } = require('../utils/sellerMedia')
 const User = require('../models/user')
 const { protect, seller } = require('../middleware/auth')
@@ -56,6 +57,7 @@ router.get('/config', (req, res) => {
   const marketplace = getMarketplaceConfig(marketCode)
   res.json({
     ...marketplace,
+    storefront: plans(marketCode),
     sellerPlans: getSellerPlans(marketCode).map(publicSellerPlan),
     promotionPlans: getPromotionPlans(marketCode).map(publicPromotionPlan)
   })
@@ -82,6 +84,7 @@ router.get('/seller/status', protect, seller, async (req, res) => {
       sellerAcceptedPaymentMethods: marketplace.sellerAcceptedPaymentMethods,
       sellerPlans: getSellerPlans(marketCode).map(publicSellerPlan),
       promotionPlans: getPromotionPlans(marketCode).map(publicPromotionPlan),
+      storefront: { ...plans(marketCode), active: active(user.sellerProfile, marketCode), expiresAt: user.sellerProfile.storefrontExpiresAt },
       storefrontImageEnabled: await canCustomizeStorefront(user, marketCode)
     })
   } catch (error) {

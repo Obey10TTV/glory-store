@@ -159,7 +159,9 @@ const webhook = guarded(async (req, res) => {
   if (!paystack.signed(req.body, req.get('x-paystack-signature'), req.get('paystack-signature'))) return res.sendStatus(401)
   const event = JSON.parse(req.body.toString())
   if (event.event === 'charge.success' && paystack.validReference(event.data?.reference)) {
-    await settle(event.data.reference)
+    if (event.data.reference.startsWith('glory-ng-storefront-')) {
+      if (!await require('../services/storefrontBilling').settlePaystack(event.data.reference)) return res.sendStatus(503)
+    } else await settle(event.data.reference)
   }
   res.sendStatus(200)
 })

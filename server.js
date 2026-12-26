@@ -165,7 +165,7 @@ app.use(generalLimiter)
 app.use([
   '/api/users', '/api/admin', '/api/orders', '/api/upload', '/api/conversations',
   '/api/reports', '/api/reviews', '/api/stripe', '/api/skin-guide',
-  '/api/products/mine', '/api/marketplace/seller', '/api/promotions/mine', '/api/promotions/availability'
+  '/api/products/mine', '/api/marketplace/seller', '/api/marketplace/storefront', '/api/promotions/mine', '/api/promotions/availability'
 ], (req, res, next) => {
   res.setHeader('Cache-Control', 'no-store, private')
   res.setHeader('Pragma', 'no-cache')
@@ -234,6 +234,7 @@ app.use('/api/admin', adminRoutes)
 app.use('/api/conversations', conversationRoutes)
 app.use('/api/reports', reportRoutes)
 app.use('/api/promotions', promotionRoutes)
+app.use('/api/marketplace/storefront', paymentLimiter, require('./routes/storefrontBilling'))
 app.use('/api/marketplace', marketplaceRoutes)
 app.use('/api/skin-guide', skinGuideRoutes)
 

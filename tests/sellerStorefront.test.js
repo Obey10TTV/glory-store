@@ -31,7 +31,8 @@ test('storefront scopes products and premium creative to the seller and market',
     assert.deepEqual(filter.planVisibilityStatus, { $ne: 'paused' })
   }
   let storefrontPublished = false
-  let settings = {}
+  const expiresAt = new Date('2099-01-01')
+  let settings = { storefrontExpiresAt: expiresAt, storefrontMarket: 'CA' }
   t.mock.method(Product, 'findOne', filter => {
     checkFilter(filter)
     return chain({ brand: 'Glory Beauty', seller: { sellerProfile: { storeName: 'Glory Boutique', storefrontPublished, ...settings, phone: 'private' } } })
@@ -66,7 +67,7 @@ test('storefront scopes products and premium creative to the seller and market',
   }
   const premium = await respond()
   assert.deepEqual(premium.store, {
-    name: 'Glory Boutique', marketCode: 'CA',
+    name: 'Glory Boutique', marketCode: 'CA', expiresAt,
     promotion: { placement: 'homepage_video', mediaUrl: validCampaign.creativeMediaUrl, mediaType: 'video', featuredProductId: ad._id, endsAt }
   })
   assert.deepEqual(premium.items, [ad])
@@ -77,8 +78,8 @@ test('storefront scopes products and premium creative to the seller and market',
   campaigns = []
   storefrontPublished = true
   const regular = await respond()
-  assert.deepEqual(regular.store, { name: 'Glory Boutique', marketCode: 'CA' })
-  settings = {
+  assert.deepEqual(regular.store, { name: 'Glory Boutique', marketCode: 'CA', expiresAt })
+  settings = { ...settings,
     storefrontLayouts: { hero: 'editorial', Skincare: 'bold' },
     storefrontMotion: { Skincare: 'rise' },
     storefrontCategories: ['Skincare']
@@ -89,4 +90,9 @@ test('storefront scopes products and premium creative to the seller and market',
   assert.deepEqual(store.rows, [{ category: 'Skincare', items: [ad], more: false }])
   assert.equal((await respond({ category: 'Haircare' })).status, 404)
   assert.deepEqual((await respond({ category: 'Skincare' })).items, [ad])
+  settings.storefrontExpiresAt = new Date('2020-01-01')
+  assert.equal((await respond()).status, 404)
+  settings.storefrontExpiresAt = expiresAt
+  settings.storefrontMarket = 'US'
+  assert.equal((await respond()).status, 404)
 })

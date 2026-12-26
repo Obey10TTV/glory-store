@@ -1077,6 +1077,9 @@ router.put('/seller-profile', protect, validateSellerProfile, handleValidationEr
       user.sellerProfile.reviewedAt = undefined
     }
 
+    if (req.body.storefrontPublished === true && !require('../services/storefrontBilling').active(user.sellerProfile, requestedMarketCode)) {
+      return res.status(403).json({ message: 'Choose a storefront term before publishing.' })
+    }
     if (user.sellerProfile.storefrontPublished && String(user.sellerProfile.storeName || '').trim().length < 2) {
       return res.status(400).json({ message: 'Add a public store name before publishing your storefront.' })
     }

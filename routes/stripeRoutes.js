@@ -1141,7 +1141,9 @@ const handleWebhook = async (req, res) => {
 
     if (['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type)) {
       const session = event.data.object
-      if (session.metadata?.purpose === 'seller_subscription') {
+      if (session.metadata?.purpose === 'storefront') {
+        if (session.payment_status === 'paid' && !await require('../services/storefrontBilling').settleStripe(session)) return res.sendStatus(503)
+      } else if (session.metadata?.purpose === 'seller_subscription') {
         await applySellerSubscriptionSession(session)
       } else if (session.metadata?.purpose === 'seller_activation') {
         await applySellerActivationSession(session)
