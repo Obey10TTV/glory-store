@@ -17,7 +17,7 @@ const detectReviewRisk = async ({ comment, conversation, reviewer, seller }) => 
   const hash = hashReviewText(comment)
   const now = Date.now()
   const accountAgeMs = reviewer.createdAt ? now - new Date(reviewer.createdAt).getTime() : 0
-  const confirmationMs = conversation.completedAt
+  const confirmationMs = conversation?.completedAt
     ? new Date(conversation.completedAt).getTime() - new Date(conversation.createdAt).getTime()
     : Number.MAX_SAFE_INTEGER
 
@@ -28,7 +28,7 @@ const detectReviewRisk = async ({ comment, conversation, reviewer, seller }) => 
   }
 
   const [duplicate, pairReviewCount] = await Promise.all([
-    Review.exists({ reviewer: reviewer._id, commentHash: hash }),
+    comment && Review.exists({ reviewer: reviewer._id, commentHash: hash }),
     Review.countDocuments({ reviewer: reviewer._id, seller, status: { $in: ['pending', 'published'] } })
   ])
   if (duplicate) signals.push('duplicate_text')
@@ -50,7 +50,25 @@ const recalculateProductRating = async (listingId) => {
   return summary
 }
 
+// Preserve historical conversation reviews while allowing one new review per product.
+let reviewIndexes
+const ensureReviewIndexes = () => {
+  if (!reviewIndexes) {
+    reviewIndexes = (async () => {
+      await Review.createIndexes()
+      const indexes = await Review.collection.indexes()
+      const legacy = indexes.find(index => index.name === 'conversation_1_reviewer_1' && index.unique)
+      if (legacy) await Review.collection.dropIndex(legacy.name)
+    })().catch(error => {
+      reviewIndexes = undefined
+      throw error
+    })
+  }
+  return reviewIndexes
+}
+
 module.exports = {
+  ensureReviewIndexes,
   detectReviewRisk,
   hashReviewText,
   normalizeReviewText,

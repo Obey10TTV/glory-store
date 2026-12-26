@@ -195,7 +195,7 @@ const getSellerPlans = (marketCode) => {
       activeListingLimit: market.starterListingLimit,
       promotionDiscountBps: 0,
       reviewPriority: 'standard',
-      features: [`Up to ${market.starterListingLimit} active listings`, 'Verified-interaction reviews', 'Standard listing review']
+      features: [`Up to ${market.starterListingLimit} active listings`, 'Customer ratings and reviews', 'Standard listing review']
   }
   if (market.billingProvider === 'none') return [starter]
 

@@ -2,16 +2,16 @@ const express = require('express')
 const mongoose = require('mongoose')
 const Review = require('../models/review')
 const ReviewReport = require('../models/reviewReport')
-const Conversation = require('../models/conversation')
+const Order = require('../models/order')
 const Product = require('../models/product')
 const AuditLog = require('../models/auditLog')
 const { protect, admin } = require('../middleware/auth')
 const { moderationLimiter, reportLimiter } = require('../middleware/security')
-const { detectReviewRisk, recalculateProductRating } = require('../services/reviewService')
+const { ensureReviewIndexes, detectReviewRisk, recalculateProductRating } = require('../services/reviewService')
 
 const router = express.Router()
 
-const publicReviewFields = 'reviewerName rating comment verifiedInteraction publishedAt createdAt'
+const publicReviewFields = 'reviewerName rating comment verifiedInteraction verifiedPurchase publishedAt createdAt'
 
 const recordAudit = async (req, fields) => {
   await AuditLog.create({ actor: req.user._id, requestId: req.requestId || '', ...fields })
@@ -57,6 +57,7 @@ router.put('/admin/:id', protect, admin, moderationLimiter, async (req, res) => 
 
     const review = await Review.findById(req.params.id).select('+moderationNote')
     if (!review) return res.status(404).json({ message: 'Review not found.' })
+    if (String(review.reviewer) === String(req.user._id)) return res.status(403).json({ message: 'Another moderator must review your feedback.' })
     review.status = status
     review.moderationNote = moderationNote
     review.reviewedAt = new Date()
@@ -75,7 +76,7 @@ router.put('/admin/:id', protect, admin, moderationLimiter, async (req, res) => 
       action: `review_${status}`,
       entityType: 'review',
       entityId: review._id.toString(),
-      summary: `Verified-interaction review marked ${status}`
+      summary: `Product review marked ${status}`
     })
     res.json({ message: `Review ${status}.` })
   } catch (error) {
@@ -120,71 +121,58 @@ router.post('/:reviewId/report', protect, reportLimiter, async (req, res) => {
   }
 })
 
-router.post('/:productId', protect, async (req, res) => {
+router.get('/:productId/mine', protect, async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.productId)) return res.sendStatus(404)
   try {
-    if (!mongoose.isValidObjectId(req.params.productId) || !mongoose.isValidObjectId(req.body.conversationId)) {
-      return res.status(400).json({ message: 'Choose a valid confirmed interaction.' })
-    }
-    if (req.user.isEmailVerified === false) return res.status(403).json({ message: 'Verify your email before leaving a review.' })
-    const rating = Number(req.body.rating)
-    const comment = String(req.body.comment || '').trim()
+    const review = await Review.findOne({ listing: req.params.productId, reviewer: req.user._id })
+      .sort({ createdAt: -1 }).select('rating comment status')
+    res.json(review)
+  } catch {
+    res.status(500).json({ message: 'Could not load your review.' })
+  }
+})
+
+router.post('/:productId', protect, reportLimiter, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.productId)) return res.sendStatus(404)
+    if (req.user.isEmailVerified !== true) return res.status(403).json({ message: 'Verify your email before leaving a review.' })
+    const { rating, comment = '' } = req.body
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-      return res.status(400).json({ message: 'Rating must be a whole number between 1 and 5.' })
+      return res.status(400).json({ message: 'Choose a rating from 1 to 5 stars.' })
     }
-    if (comment.length < 10 || comment.length > 1000) {
-      return res.status(400).json({ message: 'Review must be between 10 and 1000 characters.' })
+    if (typeof comment !== 'string' || comment.trim().length > 1000) {
+      return res.status(400).json({ message: 'Use up to 1,000 characters for your comment.' })
     }
-
-    const [product, conversation] = await Promise.all([
-      Product.findById(req.params.productId),
-      Conversation.findById(req.body.conversationId)
+    const product = await Product.findOne({
+      _id: req.params.productId, approvalStatus: 'approved', planVisibilityStatus: { $ne: 'paused' },
+      catalogueReferenceId: null
+    }).select('seller marketCode')
+    if (!product?.seller) return res.status(404).json({ message: 'Reviews are unavailable for this listing.' })
+    if (String(product.seller) === String(req.user._id)) {
+      return res.status(403).json({ message: 'You cannot review your own listing.' })
+    }
+    const reviewer = req.user._id
+    const listing = product._id
+    const [existing, purchase] = await Promise.all([
+      Review.exists({ reviewer, listing }),
+      Order.exists({ buyer: reviewer, marketCode: product.marketCode, isPaid: true,
+        orderItems: { $elemMatch: { product: listing, seller: product.seller, fulfillmentStatus: 'Delivered' } } })
     ])
-    if (!product || !conversation || String(conversation.listing) !== String(product._id)) {
-      return res.status(404).json({ message: 'Confirmed interaction not found for this listing.' })
-    }
-    if (String(conversation.buyer) !== String(req.user._id)) {
-      return res.status(403).json({ message: 'Only the buyer in this interaction can leave a review.' })
-    }
-    if (conversation.transactionStatus !== 'confirmed' || !conversation.completedAt) {
-      return res.status(403).json({ message: 'Both buyer and seller must confirm the transaction before feedback is accepted.' })
-    }
-    if (String(conversation.seller) !== String(product.seller)) {
-      return res.status(409).json({ message: 'The listing seller no longer matches this interaction.' })
-    }
-    if (await Review.exists({ conversation: conversation._id, reviewer: req.user._id })) {
-      return res.status(409).json({ message: 'You have already reviewed this interaction.' })
-    }
-
-    const risk = await detectReviewRisk({
-      comment,
-      conversation,
-      reviewer: req.user,
-      seller: conversation.seller
-    })
+    if (existing) return res.status(409).json({ message: 'You already reviewed this product.' })
+    const risk = await detectReviewRisk({ comment: comment.trim(), reviewer: req.user, seller: product.seller })
+    await ensureReviewIndexes()
     const review = await Review.create({
-      listing: product._id,
-      conversation: conversation._id,
-      reviewer: req.user._id,
-      seller: conversation.seller,
-      reviewerName: req.user.name,
-      rating,
-      comment,
-      commentHash: risk.hash,
-      riskSignals: risk.signals,
-      status: 'pending',
-      verifiedInteraction: true
+      listing, reviewer, seller: product.seller, reviewerName: req.user.name.trim().split(/\s+/)[0].slice(0, 80),
+      rating, comment: comment.trim(), commentHash: risk.hash, riskSignals: risk.signals,
+      verifiedInteraction: false, verifiedPurchase: Boolean(purchase), status: 'pending'
     })
-    conversation.review = review._id
-    await conversation.save()
     await recordAudit(req, {
-      action: 'verified_interaction_review_submitted',
-      entityType: 'review',
-      entityId: review._id.toString(),
-      summary: 'Review submitted to the neutral moderation queue'
+      action: 'product_review_submitted', entityType: 'review', entityId: String(review._id),
+      summary: 'Product rating submitted for moderation'
     })
-    res.status(201).json({ message: 'Your review is in moderation. Positive and negative reviews receive the same checks.' })
+    res.status(201).json({ _id: review._id, rating, comment: review.comment, status: review.status })
   } catch (error) {
-    if (error?.code === 11000) return res.status(409).json({ message: 'You have already reviewed this interaction.' })
+    if (error?.code === 11000) return res.status(409).json({ message: 'You already reviewed this product.' })
     res.status(500).json({ message: 'Unable to submit this review.' })
   }
 })
