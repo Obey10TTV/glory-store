@@ -288,9 +288,9 @@ const submitCreativeDraft = async (req, res) => {
     if (plan.placement === 'homepage_video' && creativeType !== 'video') {
       return res.status(400).json({ message: 'Homepage Video campaigns require a video creative.' })
     }
-    if (plan.placement === 'homepage_featured' && (creativeType !== 'image'
-      || !verifiedMediaUrl(req.user._id, plan.placement, { url: mediaUrl, mediaType: creativeType, receipt: req.body.creativeReceipt }))) {
-      return res.status(400).json({ message: 'Upload an image for the sponsored card through Glory.' })
+    if ((plan.placement === 'homepage_featured' && creativeType !== 'image')
+      || !verifiedMediaUrl(req.user._id, plan.placement, { url: mediaUrl, mediaType: creativeType, receipt: req.body.creativeReceipt })) {
+      return res.status(400).json({ message: 'Upload your campaign media through Glory for this placement.' })
     }
     if (req.body.creativeSafetyDeclaration !== true) {
       return res.status(400).json({ message: 'Confirm that your creative contains no nudity, illegal content, prohibited claims or deceptive material.' })
