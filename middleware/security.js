@@ -731,6 +731,16 @@ const validateSellerProfile = [
     .trim()
     .isLength({ min: 2, max: 80 })
     .withMessage('Store name must be between 2 and 80 characters'),
+  ...['storefrontLayouts', 'storefrontMotion'].map(field => body(field).optional().custom(value =>
+    value && typeof value === 'object' && !Array.isArray(value)
+    && Object.entries(value).every(([key, option]) =>
+      (['hero', 'story', 'picks', 'products'].includes(key) || BEAUTY_CATEGORIES.includes(key))
+      && (field === 'storefrontLayouts' ? ['classic', 'editorial', 'bold'] : ['none', 'fade', 'rise']).includes(option)))
+    .withMessage('Choose a supported design for each storefront section.')),
+  body('storefrontCategories').optional().custom(value => Array.isArray(value)
+    && value.length <= BEAUTY_CATEGORIES.length && new Set(value).size === value.length
+    && value.every(category => BEAUTY_CATEGORIES.includes(category)))
+    .withMessage('Choose distinct catalogue categories.'),
   body('storefrontSections').optional().custom(value => Array.isArray(value)
     && value.length === 3 && ['story', 'picks', 'products'].every(section => value.includes(section)))
     .withMessage('Choose each section once.'),

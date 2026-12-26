@@ -132,7 +132,7 @@ router.get('/storefront/:sellerId', async (req, res) => {
     const now = new Date()
     const [firstProduct, total, products, campaigns] = await Promise.all([
       Product.findOne(filter).select('brand seller')
-        .populate('seller', 'sellerProfile.storeName sellerProfile.brandName sellerProfile.storefrontTheme sellerProfile.storefrontPublished sellerProfile.storefrontImageUrl sellerProfile.storefrontStory sellerProfile.storefrontSections sellerProfile.storefrontPicks').lean(),
+        .populate('seller', 'sellerProfile.storeName sellerProfile.brandName sellerProfile.storefrontTheme sellerProfile.storefrontPublished sellerProfile.storefrontImageUrl sellerProfile.storefrontStory sellerProfile.storefrontMotion sellerProfile.storefrontLayouts sellerProfile.storefrontCategories sellerProfile.storefrontSections sellerProfile.storefrontPicks').lean(),
       Product.countDocuments(filter),
       Product.find(filter).select(storefrontProductFields).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit),
       Promotion.find({
@@ -150,6 +150,19 @@ router.get('/storefront/:sellerId', async (req, res) => {
 
     const profile = firstProduct.seller.sellerProfile
     if (!profile?.storefrontPublished && !campaigns.some(item => item.listing)) return res.status(404).json(missing)
+    const categories = (profile?.storefrontCategories || []).filter(category => BEAUTY_CATEGORIES.includes(category))
+    const category = req.query.category
+    if (category !== undefined) {
+      if (!categories.includes(category)) return res.status(404).json(missing)
+      const categoryItems = await Product.find({ ...filter, category }).select(storefrontProductFields)
+        .sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit + 1)
+      return res.json({ items: categoryItems.slice(0, limit).map(withoutStockProductImages), more: categoryItems.length > limit })
+    }
+    const rows = await Promise.all(categories.map(async category => {
+      const entries = await Product.find({ ...filter, category }).select(storefrontProductFields)
+        .sort({ createdAt: -1, _id: -1 }).limit(limit + 1)
+      return { category, items: entries.slice(0, limit).map(withoutStockProductImages), more: entries.length > limit }
+    }))
     const picks = profile?.storefrontPicks || []
     const selected = picks.length ? await Product.find({
       ...filter, _id: { $in: picks }, countInStock: { $gt: 0 }
@@ -160,6 +173,9 @@ router.get('/storefront/:sellerId', async (req, res) => {
       store: {
         name: profile?.storeName || profile?.brandName || firstProduct.brand,
         marketCode,
+        ...(profile?.storefrontMotion && { motion: profile.storefrontMotion }),
+        ...(profile?.storefrontLayouts && { layouts: profile.storefrontLayouts }),
+        ...(rows.length && { rows: rows.filter(row => row.items.length) }),
         ...(profile?.storefrontStory && { story: profile.storefrontStory }),
         ...(profile?.storefrontSections?.length && { sections: profile.storefrontSections }),
         ...(featured.length && { featured: featured.map(withoutStockProductImages) }),

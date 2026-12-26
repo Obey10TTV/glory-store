@@ -141,3 +141,28 @@ test('Stripe refunds must match the original payment, currency, amount and compl
   order.refunds.push({ providerReference: refund.id })
   assert.equal(await check({}), false)
 })
+
+test('seller orders hide buyer contacts and private support messages', async t => {
+  const Order = require('../models/order')
+  const router = require('../routes/orderRoutes')
+  const seller = '605bcca50301b661a8a5d930'
+  const order = {
+    buyer: { _id: 'buyer', email: 'buyer@example.com' },
+    shippingAddress: { fullName: 'Customer', address: '1 High Street', phone: '5551234567' },
+    orderItems: [{ seller }],
+    cancellationReason: 'private',
+    supportNotes: [{ authorRole: 'buyer', message: 'private' }, { authorRole: 'seller', author: seller, message: 'my issue' }]
+  }
+  t.mock.method(Order, 'find', () => ({
+    populate() { return this },
+    sort() { return [order] }
+  }))
+  const handler = router.stack.find(layer => layer.route?.path === '/seller').route.stack.at(-1).handle
+  let result
+  await handler({ user: { _id: seller, isSeller: true } }, { json: data => { result = data } })
+  assert.equal(result[0].shippingAddress.address, '1 High Street')
+  assert.equal(result[0].shippingAddress.phone, undefined)
+  assert.equal(result[0].buyer, undefined)
+  assert.equal(result[0].cancellationReason, undefined)
+  assert.deepEqual(result[0].supportNotes.map(note => note.message), ['my issue'])
+})

@@ -31,13 +31,15 @@ test('storefront scopes products and premium creative to the seller and market',
     assert.deepEqual(filter.planVisibilityStatus, { $ne: 'paused' })
   }
   let storefrontPublished = false
+  let settings = {}
   t.mock.method(Product, 'findOne', filter => {
     checkFilter(filter)
-    return chain({ brand: 'Glory Beauty', seller: { sellerProfile: { storeName: 'Glory Boutique', storefrontPublished, phone: 'private' } } })
+    return chain({ brand: 'Glory Beauty', seller: { sellerProfile: { storeName: 'Glory Boutique', storefrontPublished, ...settings, phone: 'private' } } })
   })
   t.mock.method(Product, 'countDocuments', async filter => { checkFilter(filter); return 1 })
   t.mock.method(Product, 'find', filter => {
     checkFilter(filter)
+    if (typeof filter.category === 'string') assert.equal(filter.category, 'Skincare')
     const result = chain([ad])
     result.limit = async () => [ad]
     return result
@@ -57,9 +59,9 @@ test('storefront scopes products and premium creative to the seller and market',
     return result
   })
   const handler = router.stack.find(layer => layer.route?.path === '/storefront/:sellerId').route.stack[0].handle
-  const respond = async () => {
+  const respond = async (query = {}) => {
     const res = { setHeader() {}, status(code) { this.statusCode = code; return this }, json(payload) { this.payload = payload; return this } }
-    await handler({ params: { sellerId: seller }, query: { market: 'CA' } }, res)
+    await handler({ params: { sellerId: seller }, query: { market: 'CA', ...query } }, res)
     return { status: res.statusCode || 200, ...res.payload }
   }
   const premium = await respond()
@@ -76,4 +78,15 @@ test('storefront scopes products and premium creative to the seller and market',
   storefrontPublished = true
   const regular = await respond()
   assert.deepEqual(regular.store, { name: 'Glory Boutique', marketCode: 'CA' })
+  settings = {
+    storefrontLayouts: { hero: 'editorial', Skincare: 'bold' },
+    storefrontMotion: { Skincare: 'rise' },
+    storefrontCategories: ['Skincare']
+  }
+  const { store } = await respond()
+  assert.deepEqual(store.layouts, settings.storefrontLayouts)
+  assert.deepEqual(store.motion, settings.storefrontMotion)
+  assert.deepEqual(store.rows, [{ category: 'Skincare', items: [ad], more: false }])
+  assert.equal((await respond({ category: 'Haircare' })).status, 404)
+  assert.deepEqual((await respond({ category: 'Skincare' })).items, [ad])
 })

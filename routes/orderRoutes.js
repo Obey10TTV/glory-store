@@ -64,6 +64,12 @@ const orderForUser = (order, req) => {
     value.supportNotes = (value.supportNotes || []).filter(note => note.visibility !== 'admin' && (note.authorRole === 'admin' || note.authorRole === (isBuyer ? 'buyer' : 'seller')))
     if (!isBuyer) {
       delete value.buyer
+      if (value.shippingAddress) {
+        const { fullName, address, city, state, postalCode, country } = value.shippingAddress
+        value.shippingAddress = { fullName, address, city, state, postalCode, country }
+      }
+      value.supportNotes = value.supportNotes.filter(note => note.authorRole === 'admin' || String(note.author) === String(user._id))
+      delete value.cancellationReason
       delete value.dispute
       delete value.paymentResult
       delete value.paymentReference
@@ -195,7 +201,7 @@ router.get('/seller', protect, async (req, res) => {
     }
     const query = hasAdminAccess(req) ? {} : { 'orderItems.seller': req.user._id, $or: [{ marketCode: { $ne: 'NG' } }, { isPaid: true }] }
     const orders = await Order.find(query)
-      .populate('buyer', 'name email')
+      .populate('buyer', hasAdminAccess(req) ? 'name email' : '_id')
       .sort({ createdAt: -1 })
     res.json(orders.map(order => orderForUser(order, req)))
   } catch (error) {
@@ -212,8 +218,8 @@ router.put('/:id/fulfillment', protect, async (req, res) => {
     if (!['Shipped', 'Delivered'].includes(status)) {
       return res.status(400).json({ message: 'Invalid fulfilment status' })
     }
-    if (status === 'Shipped' && String(trackingNumber).trim().length < 3) {
-      return res.status(400).json({ message: 'A tracking number is required when shipping an order' })
+    if (status === 'Shipped' && (typeof trackingNumber !== 'string' || !/^[a-zA-Z0-9-]{3,64}$/.test(trackingNumber.trim()))) {
+      return res.status(400).json({ message: 'Use a tracking number of 3–64 letters, digits or hyphens.' })
     }
 
     const order = await Order.findById(req.params.id).populate('buyer', 'name email')
