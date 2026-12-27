@@ -226,7 +226,7 @@ router.post('/seller-document', protect, runUpload(sellerDocumentUpload.single('
     if (!req.file) {
       return res.status(400).json({ message: 'No verification document provided' })
     }
-    const user = await User.findById(req.user._id)
+    const user = await User.findById(req.user._id).select('+googleSubject')
     if (!user) return res.status(404).json({ message: 'User not found' })
     if (user.isEmailVerified === false || !user.twoFactor?.enabled || !hasVerifiedSellerIdentity(user.sellerProfile)) {
       return res.status(403).json({ message: 'Complete account security and the hosted identity check before uploading business evidence.' })

@@ -569,7 +569,7 @@ router.post('/2fa/verify-login', validateSecondFactor, handleValidationErrors, a
 // START 2FA SETUP
 router.post('/2fa/enable/start', protect, async (req, res) => {
   try {
-    const user = await User.findById(req.user._id)
+    const user = await User.findById(req.user._id).select('+googleSubject')
 
     if (!user) {
       return res.status(404).json({ message: 'User not found' })
@@ -590,7 +590,7 @@ router.post('/2fa/enable/start', protect, async (req, res) => {
 // CONFIRM 2FA SETUP
 router.post('/2fa/enable/confirm', protect, validateOtpOnly, handleValidationErrors, async (req, res) => {
   try {
-    const user = await User.findById(req.user._id)
+    const user = await User.findById(req.user._id).select('+googleSubject')
 
     if (!user) {
       return res.status(404).json({ message: 'User not found' })
@@ -932,7 +932,7 @@ router.route('/seller/uk-tax-number')
 // Finalize older submitted reviews that already have all required approvals.
 router.post('/seller-profile/review-status', protect, async (req, res, next) => {
   try {
-    let user = await User.findById(req.user._id).select('-password')
+    let user = await User.findById(req.user._id).select('+googleSubject')
     if (!user?.isSeller) return res.status(403).json({ message: 'Seller account required.' })
 
     if (canCompleteSellerReview(user)) {
@@ -942,7 +942,7 @@ router.post('/seller-profile/review-status', protect, async (req, res, next) => 
         await user.save()
       } catch (error) {
         if (!['DocumentNotFoundError', 'VersionError'].includes(error.name)) throw error
-        user = await User.findById(req.user._id).select('-password')
+        user = await User.findById(req.user._id).select('+googleSubject').select('-password')
         if (!user) return res.status(404).json({ message: 'User not found' })
       }
     }
@@ -955,7 +955,7 @@ router.post('/seller-profile/review-status', protect, async (req, res, next) => 
 
 router.put('/seller-profile', protect, validateSellerProfile, handleValidationErrors, async (req, res) => {
   try {
-    const user = await User.findById(req.user._id)
+    const user = await User.findById(req.user._id).select('+googleSubject')
 
     if (!user) {
       return res.status(404).json({ message: 'User not found' })
