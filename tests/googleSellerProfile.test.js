@@ -24,7 +24,11 @@ test('Google-only sellers can save Nigerian store details but cannot skip verifi
     await seller.validate()
     return seller
   })
+  const deliver = t.mock.method(require('../utils/email'), 'sendOtpEmail', async () => {
+    throw new Error('Resend email request failed (HTTP 403)')
+  })
   const app = express()
+  app.use((req, res, next) => { req.requestId = 'test-reference'; next() })
   app.use(express.json())
   app.use('/api/users', require('../routes/userRoutes'))
   const server = app.listen(0, '127.0.0.1')
@@ -46,4 +50,26 @@ test('Google-only sellers can save Nigerian store details but cannot skip verifi
   assert.equal(data.twoFactorEnabled, false)
   assert.equal(JSON.stringify(data).includes(seller.googleSubject), false)
   assert.equal((await save({ submitForReview: true })).status, 403)
+
+  const start = () => fetch('http://127.0.0.1:' + server.address().port + '/api/users/2fa/enable/start', { method: 'POST' })
+  const invalidate = t.mock.method(User, 'updateOne', async (filter, update) => {
+    assert.equal(filter['twoFactor.pending.codeHash'], seller.twoFactor.pending.codeHash)
+    assert.equal(filter['twoFactor.pending.lastSentAt'], seller.twoFactor.pending.lastSentAt)
+    assert.equal(update.$unset['twoFactor.pending.codeHash'], 1)
+    seller.twoFactor.pending.codeHash = ''
+    seller.twoFactor.pending.expiresAt = undefined
+  })
+  const failed = await start()
+  assert.equal(failed.status, 503)
+  const result = await failed.json()
+  assert.equal(result.requestId, 'test-reference')
+  assert.match(result.message, /could not send your security code/)
+  assert.equal(invalidate.mock.callCount(), 1)
+  assert.equal((await start()).status, 429)
+  assert.equal(seller.twoFactor.enabled, false)
+  seller.twoFactor.pending.lastSentAt = new Date(0)
+  deliver.mock.mockImplementation(async () => {})
+  assert.equal((await start()).status, 200)
+  assert.equal(deliver.mock.callCount(), 2)
+  assert.ok(seller.twoFactor.pending.codeHash)
 })

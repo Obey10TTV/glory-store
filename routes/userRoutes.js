@@ -116,7 +116,22 @@ const sendChallenge = async (user, challenge, assignChallenge, purpose) => {
   assignChallenge(createOtpChallenge(otp))
   if (purpose === 'login-2fa') user.$where = { ...user.$where, password: user.password ?? null }
   await user.save()
-  await sendOtpEmail({ to: user.email, code: otp, purpose })
+  try {
+    await sendOtpEmail({ to: user.email, code: otp, purpose })
+  } catch (error) {
+    if (purpose !== 'enable-2fa') throw error
+
+    // Invalidate only this failed attempt and preserve the resend cooldown.
+    const pending = user.twoFactor.pending
+    await User.updateOne({
+      _id: user._id,
+      'twoFactor.pending.codeHash': pending.codeHash,
+      'twoFactor.pending.lastSentAt': pending.lastSentAt
+    }, { $unset: { 'twoFactor.pending.codeHash': 1, 'twoFactor.pending.expiresAt': 1 } })
+    const failure = new Error('Two-factor setup email unavailable')
+    failure.setupDeliveryFailed = true
+    throw failure
+  }
 }
 
 const sendEmailVerification = (user) => (
@@ -583,6 +598,14 @@ router.post('/2fa/enable/start', protect, async (req, res) => {
 
     res.json({ message: 'We sent a two-factor setup code to your email.' })
   } catch (error) {
+    if (error.setupDeliveryFailed) {
+      logger.warn({ type: 'TWO_FACTOR_SETUP_EMAIL_FAILED', requestId: req.requestId })
+      res.locals.isPublicVerificationFailure = true
+      return res.status(503).json({
+        message: 'Glory could not send your security code. Two-factor authentication is still off. Contact Glory support with the reference below.',
+        requestId: req.requestId
+      })
+    }
     handleRouteError(res, error)
   }
 })
