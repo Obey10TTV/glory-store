@@ -38,6 +38,7 @@ router.post('/promotions', protect, verifiedSeller, validatePromotionCheckout, h
   }
   const listing = await Product.exists({
     _id: listingId, seller, marketCode: 'NG', currency: 'NGN', approvalStatus: 'approved',
+    ...(plan.placement === 'fragrance_featured' && { category: 'Fragrance' }),
     countInStock: { $gt: 0 }, planVisibilityStatus: { $ne: 'paused' }
   })
   if (!listing) fail('Choose an approved, in-stock Nigerian listing.')

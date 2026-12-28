@@ -12,7 +12,7 @@ const promotionSchema = new mongoose.Schema({
   },
   placement: {
     type: String,
-    enum: ['homepage_featured', 'homepage_video', 'homepage_hero'],
+    enum: ['homepage_featured', 'homepage_video', 'homepage_hero', 'fragrance_featured'],
     required: true,
     index: true
   },

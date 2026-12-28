@@ -65,7 +65,7 @@ test('Nigeria opens for free listings by default even when other markets have ch
   assert.equal(config.sellerActivationRequired, false)
   assert.equal(config.sellerActivationFeeMinor, 0)
   assert.deepEqual(getSellerPlans('NG').map(plan => plan.code), ['starter'])
-  assert.deepEqual(getPromotionPlans('NG').map(plan => plan.feeMinor), [500000, 1500000, 2500000, 1500000, 4500000])
+  assert.deepEqual(getPromotionPlans('NG').map(plan => plan.feeMinor), [500000, 1500000, 2500000, 1500000, 4500000, 500000])
 })
 
 test('regional readiness requires assigned roles, independent decisions and the current revision', async t => {

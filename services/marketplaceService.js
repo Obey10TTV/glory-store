@@ -291,7 +291,7 @@ const getPromotionPlans = (marketCode) => {
     durationDays,
     recommended,
     tier: getPromotionTier(placement, code),
-    requiresCreative: placement !== 'homepage_featured'
+    requiresCreative: !['homepage_featured', 'fragrance_featured'].includes(placement)
   })
 
   return [
@@ -335,6 +335,14 @@ const getPromotionPlans = (marketCode) => {
       description: 'A reviewed, clearly labelled video campaign for one approved listing for 30 days.',
       amount: readPromotionPrice(market.code, 'VIDEO_30', prices.video30),
       durationDays: 30
+    }),
+    buildPlan({
+      code: 'fragrance_spotlight_7',
+      placement: 'fragrance_featured',
+      label: 'Fragrance spotlight',
+      description: 'One approved fragrance in the sponsored row on Fragrance designers for 7 days.',
+      amount: readInteger(process.env[market.code + '_FRAGRANCE_SPOTLIGHT_7_FEE_MINOR'], prices.spotlight7, { min: 100, max: 1000000000 }),
+      durationDays: 7
     })
   ]
 }

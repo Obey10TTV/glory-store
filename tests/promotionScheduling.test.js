@@ -84,3 +84,21 @@ test('overlapping starts compete for the last space, while an adjacent booking c
   assert.equal(await book(winner.reservedDays[6].toISOString().slice(0, 10)), null)
   assert.ok(await book(winner.endsAt.toISOString().slice(0, 10)))
 })
+
+test('seven fragrance bookings fill one market and the next date opens after expiry', async t => {
+  const Promotion = require('../models/promotion')
+  const { getAvailablePromotionStartDates } = require('../services/promotionService')
+  const { getPromotionPlan } = require('../services/marketplaceService')
+  const plan = getPromotionPlan('fragrance_spotlight_7', 'GB')
+  assert.equal(plan.requiresCreative, false)
+  const now = new Date('2030-01-01T12:00:00Z')
+  const window = createCampaignWindow({ startDate: '2030-01-02', durationDays: 7, now })
+  const booked = Array.from({ length: 7 }, (_, i) => ({ slotNumber: i + 1, ...window }))
+  t.mock.method(Promotion, 'find', query => ({
+    select: () => ({ lean: async () => query.marketCode === 'GB' && query.placement === plan.placement ? booked : [] })
+  }))
+  const dates = marketCode => getAvailablePromotionStartDates({ marketCode, placement: plan.placement, durationDays: 7, now })
+  assert.equal(readPromotionCapacity('GB', plan.placement), 7)
+  assert.equal((await dates('GB'))[0], '2030-01-09')
+  assert.equal((await dates('NG'))[0], '2030-01-02')
+})

@@ -282,6 +282,7 @@ const applyHomepagePromotionSession = async (session) => {
   if (
     !listing
     || String(listing.seller) !== String(promotion.seller)
+    || (promotion.placement === 'fragrance_featured' && listing.category !== 'Fragrance')
     || listing.approvalStatus !== 'approved'
     || listing.planVisibilityStatus === 'paused'
     || Number(listing.countInStock) <= 0
@@ -313,7 +314,7 @@ const applyHomepagePromotionSession = async (session) => {
     action: promotion.status === 'scheduled' ? 'homepage_promotion_scheduled' : 'homepage_promotion_activated',
     entityType: 'promotion',
     entityId: promotion._id.toString(),
-    summary: `Homepage promotion activated for listing ${listing._id}`
+    summary: `${promotion.label} activated for listing ${listing._id}`
   })
   return promotion
 }
@@ -799,7 +800,7 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
       seller: req.user._id,
       marketCode,
       approvalStatus: 'approved',
-      category: { $in: BEAUTY_CATEGORIES },
+      category: plan.placement === 'fragrance_featured' ? 'Fragrance' : { $in: BEAUTY_CATEGORIES },
       planVisibilityStatus: { $ne: 'paused' },
       countInStock: { $gt: 0 }
     })
@@ -897,7 +898,7 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
           unit_amount: promotion.amountPence,
           product_data: {
             name: `Glory ${plan.label}`,
-            description: `${plan.durationDays}-day homepage ad for ${listing.name}, starting ${req.body.startDate}`
+            description: `${plan.durationDays}-day ${plan.label} for ${listing.name}, starting ${req.body.startDate}`
           }
         },
         quantity: 1
@@ -935,7 +936,7 @@ router.post('/seller/promotions/homepage', protect, verifiedSeller, validateProm
       action: 'homepage_promotion_checkout_started',
       entityType: 'promotion',
       entityId: promotion._id.toString(),
-      summary: `Homepage promotion checkout started for listing ${listing._id}`,
+      summary: `${plan.label} checkout started for listing ${listing._id}`,
       requestId: req.requestId || ''
     }).catch(() => logger.error({ type: 'PROMOTION_CHECKOUT_AUDIT_FAILED', promotionId: promotion._id }))
     res.json({ url: session.url, sessionId: session.id })

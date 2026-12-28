@@ -61,7 +61,7 @@ const publicCreative = promotion => ({
   ctaLabel: promotion.creativeCtaLabel
 })
 
-router.get('/homepage', async (req, res) => {
+router.get(['/homepage', '/fragrance'], async (req, res) => {
   try {
     res.setHeader('Cache-Control', 'no-store')
     await runPromotionMaintenance()
@@ -73,13 +73,16 @@ router.get('/homepage', async (req, res) => {
       status: 'active',
       startsAt: { $lte: now },
       endsAt: { $gt: now },
-      ...(placement === 'homepage_featured' ? {} : { creativeReviewStatus: 'approved' })
+      ...(['homepage_featured', 'fragrance_featured'].includes(placement) ? {} : { creativeReviewStatus: 'approved' })
     })
       .sort({ startsAt: 1, activatedAt: 1, _id: 1 })
       .limit(limit)
       .populate({
         path: 'listing',
-        match: { ...visibleListings, marketCode, ...nigeriaCatalogueFilter(marketCode), countInStock: { $gt: 0 } },
+        match: {
+          ...visibleListings, marketCode, ...nigeriaCatalogueFilter(marketCode), countInStock: { $gt: 0 },
+          ...(placement === 'fragrance_featured' && { category: 'Fragrance' })
+        },
         select: storefrontProductFields + ' seller approvalStatus',
         populate: {
           path: 'seller',
@@ -88,12 +91,14 @@ router.get('/homepage', async (req, res) => {
       })
       .lean()
 
-    const [featuredPromotions, videoPromotions, heroPromotions] = await Promise.all([
-      findPublicPromotions('homepage_featured', readPromotionCapacity(marketCode, 'homepage_featured')),
-      findPublicPromotions('homepage_video', 1),
-      findPublicPromotions('homepage_hero', readPromotionCapacity(marketCode, 'homepage_hero'))
-    ])
-    const promotions = [...featuredPromotions, ...videoPromotions, ...heroPromotions]
+    const fragrance = req.path === '/fragrance'
+    const promotions = fragrance
+      ? await findPublicPromotions('fragrance_featured', readPromotionCapacity(marketCode, 'fragrance_featured'))
+      : (await Promise.all([
+          findPublicPromotions('homepage_featured', readPromotionCapacity(marketCode, 'homepage_featured')),
+          findPublicPromotions('homepage_video', 1),
+          findPublicPromotions('homepage_hero', readPromotionCapacity(marketCode, 'homepage_hero'))
+        ])).flat()
 
     const items = promotions
       .filter(promotion => promotion.listing?.seller && String(promotion.listing.seller._id) === String(promotion.seller))
@@ -107,6 +112,7 @@ router.get('/homepage', async (req, res) => {
         listing: withoutStockProductImages(promotion.listing)
       }))
 
+    if (fragrance) return res.json({ marketCode, items })
     res.json({
       marketCode,
       items,
@@ -254,7 +260,7 @@ const submitCreativeDraft = async (req, res) => {
   try {
     const marketCode = normalizeMarketCode(req.user.sellerProfile?.marketCode, 'GB')
     const plan = getPromotionPlan(req.body.planCode, marketCode)
-    if (!plan) {
+    if (!plan || plan.placement === 'fragrance_featured') {
       return res.status(400).json({ message: 'Choose an available creative homepage campaign.' })
     }
 

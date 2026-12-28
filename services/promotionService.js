@@ -1,6 +1,7 @@
 const Promotion = require('../models/promotion')
 
 const readPromotionCapacity = (marketCode = 'GB', placement = 'homepage_featured') => {
+  if (placement === 'fragrance_featured') return 7
   const placementKey = placement === 'homepage_hero'
     ? 'HERO'
     : (placement === 'homepage_video' ? 'VIDEO' : 'SPOTLIGHT')

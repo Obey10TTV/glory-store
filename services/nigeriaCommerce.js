@@ -46,6 +46,7 @@ const settle = async (ref, owner) => {
   if (ad) {
     const listing = await Product.exists({
       _id: record.listing, seller: record.seller, marketCode: 'NG', currency: 'NGN',
+      ...(record.placement === 'fragrance_featured' && { category: 'Fragrance' }),
       approvalStatus: 'approved', countInStock: { $gt: 0 }, planVisibilityStatus: { $ne: 'paused' }
     })
     const approved = record.creativeType === 'listing' || record.creativeReviewStatus === 'approved'
